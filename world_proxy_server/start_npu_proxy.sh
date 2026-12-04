@@ -19,13 +19,14 @@ export METTO_BASE_URL="${METTO_BASE_URL:-https://metto-api.com}"
 export OPENBLAS_NUM_THREADS="${OPENBLAS_NUM_THREADS:-8}"
 export OMP_NUM_THREADS="${OMP_NUM_THREADS:-8}"
 
-# Pure Mundo-Aligned Incremental World Proxy NPU Allocation:
-#   DeepSeek-V4.1-Flash / GLM-5.3-Flash -> Scene Plan, Mundo Composition & Layout Editing
-#   npu:1 -> Depth-Anything-V2-Metric (Metric scale anchor for Pi3X)
+# L1 Incremental World Proxy NPU Allocation:
+#   DeepSeek-V4.1-Flash / GLM-5.3-Flash -> L1 Scene Plan, Composition & Layout Editing
+#   npu:1 -> Depth-Anything-V2-Metric (metric scale anchor)
 #   npu:2 -> EdenLive-5B-Diffusers (on-demand video neural renderer)
-#   npu:3 -> Resident Mundo Stack: Pi3X (5.1GB) + SAM 3 (6.5GB)
-#   CPU   -> Boxer (OWLv2 + BoxerNet 3D OBB proposals & multi-view fusion)
-export PROXY_MUNDO_DEVICE="${PROXY_MUNDO_DEVICE:-npu:3}"
+#   npu:3 -> Resident Perception Stack: Pi3X (5.1GB) + SAM 3 (6.5GB)
+#   CPU   -> 3D Box Detector (OWLv2 + BoxerNet 3D OBB proposals & multi-view fusion)
+export PROXY_GEO_DEVICE="${PROXY_GEO_DEVICE:-${PROXY_MUNDO_DEVICE:-npu:3}}"
+export PROXY_PIPELINE_PRESET="${PROXY_PIPELINE_PRESET:-l1_p1}"
 export PROXY_PI3_SOURCE="${PROXY_PI3_SOURCE:-/data/zyd_workspace/third_party/Pi3}"
 export PROXY_PI3X_CKPT="${PROXY_PI3X_CKPT:-/data/zyd_workspace/models/Pi3X/model.safetensors}"
 export PROXY_SAM3_CKPT="${PROXY_SAM3_CKPT:-/data/zyd_workspace/models/sam3}"

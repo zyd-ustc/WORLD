@@ -50,7 +50,22 @@ GROUND_PATCHES = ("water", "terrain", "road_paved")
 # Solid bodies are checked against free space: no camera sees through them, so a box of theirs that cameras look
 # through is too large or displaced. These are the open-air classes, in scenes with open sky, and structural members
 # (columns, pillars, piers) in every scene. Furniture is not checked: a box around a chair holds air by design.
-OPEN_AIR_BODIES = ("building_structure", "vegetation", "infrastructure")
+OPEN_AIR_BODIES = (
+    "building_structure",
+    "building",
+    "tower",
+    "wall",
+    "vegetation",
+    "tree",
+    "bush",
+    "hedge",
+    "infrastructure",
+    "fence",
+    "pole",
+    "street lamp",
+    "sign",
+)
+FOLIAGE_BODIES = ("vegetation", "tree", "bush", "hedge")
 STRUCTURAL = ("column", "pillar", "pier", "pilaster")
 
 
@@ -339,7 +354,7 @@ def carve_objects(state, scene, geometry, up, *, open_air=True):
         obj = actual.get(target["id"])
         if obj is None or not solid_body(obj, open_air):
             continue
-        foliage = _category(obj) == "vegetation"
+        foliage = _category(obj) in FOLIAGE_BODIES
         before = seen_through([obj], geometry)[obj["id"]]
         blot = bool(blocking_views([obj], geometry, min_share=0.5))
         if before["share"] < (CARVE_FOLIAGE_SHARE if foliage else CARVE_SHARE) and not blot:

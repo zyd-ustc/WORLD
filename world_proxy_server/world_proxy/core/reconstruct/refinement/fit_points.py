@@ -64,10 +64,24 @@ def fit_verdict(before, after, inside, volume):
     return "kept"
 
 
-def fit_objects(state, scene, mask_rows, masks, geometry, object_ids, mode):
+def fit_objects(
+    state,
+    scene,
+    mask_rows,
+    masks,
+    geometry,
+    object_ids,
+    mode,
+    *,
+    scene_axes=(),
+    strong_snap_deg=18.0,
+    soft_snap_deg=10.0,
+):
     """Fit the boxes of `object_ids`: mode "tight" replaces a box by the upright box of its points, "contain" grows it
     until it holds them. Returns the state with the fits that are kept, and the report with the verdict per object;
     an object without enough points is reported, not fitted."""
+    from ..geometry.axis import category_snap_deg
+
     if not object_ids or len(set(object_ids)) != len(object_ids):
         raise ValueError("Name each object to fit once")
     programs = {o["id"]: o for o in state["program"]["objects"]}
@@ -87,7 +101,13 @@ def fit_objects(state, scene, mask_rows, masks, geometry, object_ids, mode):
             )
             continue
         current = {k: actual[oid][k] for k in ("translation", "rotation", "scale")}
-        proposal = fit_box(points) if mode == "tight" else grown_box(current, points)
+        cat = str(programs[oid].get("category", ""))
+        snap_deg = (
+            category_snap_deg(cat, strong_deg=strong_snap_deg, soft_deg=soft_snap_deg)
+            if scene_axes
+            else 0.0
+        )
+        proposal = fit_box(points, scene_axes=scene_axes, snap_deg=snap_deg) if mode == "tight" else grown_box(current, points)
         before = score_objects([dict(current, id=oid)], {oid: rows}, masks, geometry)[oid]
         after = score_objects([dict(proposal, id=oid)], {oid: rows}, masks, geometry)[oid]
         inside = (inside_share(current, points), inside_share(proposal, points))

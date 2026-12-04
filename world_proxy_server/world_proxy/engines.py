@@ -1,12 +1,8 @@
-"""Persistent Ascend NPU / CUDA / CPU inference engines for Mundo reconstruction.
+"""Resident Ascend NPU / CUDA / CPU inference engines for incremental 3D proxy reconstruction.
 
-Replaces Mundo's one-shot subprocess launchers with warm, in-process resident engines:
-- ``NpuPi3XEngine``: Multi-view / single-view 3D geometry (K, c2w, depth, confidence) + incremental 6-DoF Sim(3) registration.
-- ``NpuSam3Engine``: Text-prompted open-vocabulary + structural (floor/wall/ceiling) instance segmentation via SAM 3.
-- ``NpuBoxerEngine``: OWLv2 + BoxerNet 3D OBB detection and multi-view fusion.
-
-All engines support Ascend 910 (``npu:3`` via ``torch_npu``), NVIDIA CUDA (``cuda:0``), and CPU fallback,
-and keep heavy dependencies lazily imported so lightweight test environments work seamlessly.
+- ``GeoEngine``: Multi-view / single-view 3D geometry (K, c2w, depth, confidence) + incremental 6-DoF Sim(3) registration (Pi3X).
+- ``SegEngine``: Text-prompted open-vocabulary + structural (floor/wall/ceiling) instance segmentation (SAM 3).
+- ``BoxEngine``: 3D OBB detection and multi-view fusion (OWLv2 + BoxerNet).
 """
 
 from __future__ import annotations
@@ -23,14 +19,18 @@ from typing import Any
 import numpy as np
 from PIL import Image
 
-from .mundo_vendor.program.mesh import matrix_quaternion
-from .mundo_vendor.reconstruct.proposals.lifting import pack_masks, unpack_masks
+from .core.program.mesh import matrix_quaternion
+from .core.reconstruct.proposals.lifting import pack_masks, unpack_masks
 
 STRUCTURE_CATEGORIES = ("floor", "wall", "ceiling")
-PI3X_PATCH = 14
-PI3X_MIN_CONF = 0.1
-PI3X_HEAD_CHUNK = 4
-SAM3_MIN_MASK_PIXELS = 64
+GEO_PATCH = 14
+GEO_MIN_CONF = 0.1
+GEO_HEAD_CHUNK = 4
+RAW_MIN_MASK_PIXELS = 64
+
+
+def _default_engine_device() -> str:
+    return os.environ.get("PROXY_GEO_DEVICE") or os.environ.get("PROXY_MUNDO_DEVICE") or "npu:3"
 
 
 def resolve_torch_device(preferred: str | None = None) -> str:
@@ -54,7 +54,7 @@ def resolve_torch_device(preferred: str | None = None) -> str:
             return "cpu"
 
     if hasattr(torch, "npu") and torch.npu.is_available():
-        return os.environ.get("PROXY_MUNDO_DEVICE", "npu:3")
+        return _default_engine_device()
     if torch.cuda.is_available():
         return "cuda:0"
     return "cpu"
@@ -108,8 +108,8 @@ def _resize_rgb_if_needed(rgb: np.ndarray, target_hw: tuple[int, int]) -> np.nda
     return np.asarray(Image.fromarray(np.asarray(rgb, dtype=np.uint8)).resize((w, h), Image.Resampling.BILINEAR), dtype=np.uint8)
 
 
-class NpuPi3XEngine:
-    """Resident Pi3X multi-view / single-view geometry and 6-DoF registration engine."""
+class GeoEngine:
+    """Resident multi-view / single-view 3D geometry and 6-DoF Sim(3) registration engine."""
 
     def __init__(
         self,
@@ -123,7 +123,7 @@ class NpuPi3XEngine:
         self.checkpoint_path = Path(
             checkpoint_path or os.environ.get("PROXY_PI3X_CKPT", "/data/zyd_workspace/models/Pi3X/model.safetensors")
         )
-        self.preferred_device = device or os.environ.get("PROXY_MUNDO_DEVICE", "npu:3")
+        self.preferred_device = device or _default_engine_device()
         self.device: str = "cpu"
         self._model: Any = None
         self._lock = threading.Lock()
@@ -155,7 +155,7 @@ class NpuPi3XEngine:
             model.load_state_dict(state, strict=True)
             model.disable_multimodal()
             model = model.eval().requires_grad_(False).to(self.device)
-            model._chunked_conv_head = functools.partial(model._chunked_conv_head, chunk_size=PI3X_HEAD_CHUNK)
+            model._chunked_conv_head = functools.partial(model._chunked_conv_head, chunk_size=GEO_HEAD_CHUNK)
             # Ascend NPU's torch.svd on tiny (N, 3, 3) matrices in CameraHead can corrupt rotations;
             # compute the exact 3x3 SO(3) SVD on CPU float64 (<0.05ms) and return on device.
             if hasattr(model, "camera_head") and hasattr(model.camera_head, "svd_orthogonalize"):
@@ -177,11 +177,11 @@ class NpuPi3XEngine:
                 model.camera_head.svd_orthogonalize = _exact_svd_orthogonalize
             self._model = model
             dt = time.perf_counter() - t0
-            print(f"[NpuPi3XEngine] Loaded Pi3X on {self.device} in {dt:.2f}s", flush=True)
+            print(f"[GeoEngine] Loaded Pi3X on {self.device} in {dt:.2f}s", flush=True)
             return self._model
 
     def predict_views(self, images_rgb: list[np.ndarray], max_side: int = 640) -> dict[str, np.ndarray]:
-        """Run Pi3X on 1..N RGB images and return Mundo geometry dict (K, c2w, depth, confidence, valid)."""
+        """Run geometry prediction on 1..N RGB images and return (K, c2w, depth, confidence, valid)."""
         import torch
         import torch.nn.functional as F
 
@@ -191,15 +191,14 @@ class NpuPi3XEngine:
         if not images_rgb:
             raise ValueError("images_rgb must be non-empty")
 
-        # Harmonize all input views to the target resolution of the first image (bounded by max_side)
         h0, w0 = images_rgb[0].shape[:2]
         scale0 = min(1.0, float(max_side) / float(max(h0, w0)))
-        tw = max(PI3X_PATCH, int(round(w0 * scale0)))
-        th = max(PI3X_PATCH, int(round(h0 * scale0)))
+        tw = max(GEO_PATCH, int(round(w0 * scale0)))
+        th = max(GEO_PATCH, int(round(h0 * scale0)))
         stacked = np.stack([_resize_rgb_if_needed(im, (th, tw)) for im in images_rgb], axis=0)
 
-        mh = max(PI3X_PATCH, (th // PI3X_PATCH) * PI3X_PATCH)
-        mw = max(PI3X_PATCH, (tw // PI3X_PATCH) * PI3X_PATCH)
+        mh = max(GEO_PATCH, (th // GEO_PATCH) * GEO_PATCH)
+        mw = max(GEO_PATCH, (tw // GEO_PATCH) * GEO_PATCH)
 
         with self._lock:
             pixels = torch.from_numpy(stacked).permute(0, 3, 1, 2).to(self.device, dtype=torch.float32) / 255.0
@@ -245,7 +244,7 @@ class NpuPi3XEngine:
         )
         K_out = (resize @ K).astype(np.float32)
         c2w_out = _rigid_poses(poses)
-        valid = np.isfinite(depth) & (depth > 0.05) & (confidence > PI3X_MIN_CONF)
+        valid = np.isfinite(depth) & (depth > 0.05) & (confidence > GEO_MIN_CONF)
         return {
             "K": K_out,
             "c2w": c2w_out,
@@ -285,7 +284,7 @@ class NpuPi3XEngine:
         new_rgb: np.ndarray,
         max_anchors: int = 4,
     ) -> dict[str, Any]:
-        """Register a new single view into an existing locked Mundo geometry frame via Pi3X + Sim(3).
+        """Register a new single view into an existing locked canonical geometry frame via Pi3X + Sim(3).
 
         Existing anchor frames NEVER drift; only the new view's (K, c2w, depth, confidence, valid)
         is solved in the existing world coordinate frame.
@@ -327,7 +326,7 @@ class NpuPi3XEngine:
                 ],
                 axis=0,
             )
-            joint["valid"] = np.isfinite(joint["depth"]) & (joint["depth"] > 0.05) & (joint["confidence"] > PI3X_MIN_CONF)
+            joint["valid"] = np.isfinite(joint["depth"]) & (joint["depth"] > 0.05) & (joint["confidence"] > GEO_MIN_CONF)
 
         # Solve Sim(3) mapping joint anchor frame(s) -> locked world frame
         a0_idx = anchor_indices[0]
@@ -393,7 +392,7 @@ class NpuPi3XEngine:
             "c2w": c2w_new.astype(np.float32),
             "depth": depth_new,
             "confidence": joint["confidence"][-1].astype(np.float32),
-            "valid": (np.isfinite(depth_new) & (depth_new > 0.05) & (joint["confidence"][-1] > PI3X_MIN_CONF)).astype(bool),
+            "valid": (np.isfinite(depth_new) & (depth_new > 0.05) & (joint["confidence"][-1] > GEO_MIN_CONF)).astype(bool),
             "sim3_scale": round(float(scale), 4),
             "align_rms_m": round(float(align_rms), 4),
             "anchors_used": anchor_indices,
@@ -414,20 +413,20 @@ def _expand_vision_features(value: Any, n: int) -> Any:
     return value
 
 
-class NpuSam3Engine:
+class SegEngine:
     """Resident SAM 3 text-prompted instance & structural segmentation engine."""
 
     def __init__(
         self,
         checkpoint_dir: str | None = None,
         device: str | None = None,
-        threshold: float = 0.4,
+        threshold: float = 0.35,
         prompt_chunk: int = 16,
     ) -> None:
         self.checkpoint_dir = Path(
             checkpoint_dir or os.environ.get("PROXY_SAM3_CKPT", "/data/zyd_workspace/models/sam3")
         )
-        self.preferred_device = device or os.environ.get("PROXY_MUNDO_DEVICE", "npu:3")
+        self.preferred_device = device or _default_engine_device()
         self.threshold = float(threshold)
         self.prompt_chunk = int(prompt_chunk)
         self.device: str = "cpu"
@@ -454,7 +453,7 @@ class NpuSam3Engine:
             self._model = model
             self._processor = processor
             dt = time.perf_counter() - t0
-            print(f"[NpuSam3Engine] Loaded SAM 3 on {self.device} in {dt:.2f}s", flush=True)
+            print(f"[SegEngine] Loaded SAM 3 on {self.device} in {dt:.2f}s", flush=True)
             return self._model, self._processor
 
     def segment_frame(
@@ -465,7 +464,7 @@ class NpuSam3Engine:
         threshold: float | None = None,
         target_hw: tuple[int, int] | None = None,
     ) -> dict[str, Any]:
-        """Segment all object categories + (floor, wall, ceiling) in one frame, returning Mundo mask dict."""
+        """Segment all object categories + (floor, wall, ceiling) in one frame, returning packed mask record."""
         import torch
 
         model, processor = self._ensure_loaded()
@@ -477,7 +476,7 @@ class NpuSam3Engine:
         h, w = img_arr.shape[:2]
         pil_im = Image.fromarray(img_arr)
 
-        # Deduplicate object categories and append Mundo's 3 structural labels
+        # Deduplicate object categories and append structural labels
         seen_low: set[str] = set()
         obj_cats: list[str] = []
         for c in categories:
@@ -524,7 +523,7 @@ class NpuSam3Engine:
                         if m_tensor is None or len(m_tensor) == 0:
                             continue
                         areas = m_tensor.flatten(1).sum(1)
-                        keep = areas >= SAM3_MIN_MASK_PIXELS
+                        keep = areas >= RAW_MIN_MASK_PIXELS
                         if not bool(keep.any()):
                             continue
                         sc_np = s_tensor[keep].float().cpu().numpy()
@@ -546,8 +545,139 @@ class NpuSam3Engine:
         }
 
 
-def merge_mundo_mask_records(existing: dict[str, Any] | None, new_rec: dict[str, Any]) -> dict[str, Any]:
-    """Incrementally merge a new frame's Mundo mask dict into the accumulated world mask store."""
+def filter_mask_records(
+    record: dict[str, Any] | None,
+    *,
+    min_score: float = 0.48,
+    min_area_ratio: float = 0.0025,
+    min_pixels: int = 256,
+    max_per_category: int = 8,
+    nms_iou: float = 0.65,
+    nms_containment: float = 0.90,
+    min_bbox_fill: float = 0.08,
+    min_bbox_side: int = 4,
+) -> tuple[dict[str, Any] | None, dict[str, int]]:
+    """Filter packed object masks by confidence, relative area, geometry sanity, per-category Top-K, and 2D NMS.
+
+    Structural masks (floor, wall, ceiling) bypass object pruning and are always retained (area >= 64px).
+    Returns ``(filtered_record, stats)``.
+    """
+    if record is None or len(record.get("frames", [])) == 0:
+        return record, {"input_total": 0, "kept_total": 0, "dropped_score": 0, "dropped_area": 0, "dropped_sliver": 0, "dropped_topk": 0, "dropped_nms": 0}
+
+    h, w = int(record["shape"][0]), int(record["shape"][1])
+    min_area = max(int(min_pixels), int(round(h * w * float(min_area_ratio))))
+    frames = np.asarray(record["frames"], dtype=np.int32)
+    label_ids = np.asarray(record["label_ids"], dtype=np.int32)
+    scores = np.asarray(record["scores"], dtype=np.float32)
+    structural = np.asarray(record["structural"], dtype=bool)
+    unpacked = unpack_masks(record["masks"], (h, w))
+
+    stats = {
+        "input_total": int(len(frames)),
+        "kept_total": 0,
+        "dropped_score": 0,
+        "dropped_area": 0,
+        "dropped_sliver": 0,
+        "dropped_topk": 0,
+        "dropped_nms": 0,
+    }
+
+    keep_indices: list[int] = []
+    # Group candidate object indices by (frame, label_id) for Top-K
+    by_frame_cat: dict[tuple[int, int], list[int]] = {}
+    areas_cache: dict[int, int] = {}
+
+    for idx in range(len(frames)):
+        lid = int(label_ids[idx])
+        is_struct = bool(structural[lid]) if lid < len(structural) else False
+        mask = unpacked[idx]
+        area = int(mask.sum())
+        areas_cache[idx] = area
+        if is_struct:
+            if area >= RAW_MIN_MASK_PIXELS:
+                keep_indices.append(idx)
+            continue
+        if float(scores[idx]) < float(min_score):
+            stats["dropped_score"] += 1
+            continue
+        if area < min_area:
+            stats["dropped_area"] += 1
+            continue
+        ys, xs = np.nonzero(mask)
+        bw = int(xs.max() - xs.min()) + 1
+        bh = int(ys.max() - ys.min()) + 1
+        if bw < min_bbox_side or bh < min_bbox_side or (area / max(bw * bh, 1)) < min_bbox_fill:
+            stats["dropped_sliver"] += 1
+            continue
+        by_frame_cat.setdefault((int(frames[idx]), lid), []).append(idx)
+
+    # Per-(frame, category) Top-K by score
+    per_frame_candidates: dict[int, list[int]] = {}
+    for (f, _lid), idxs in by_frame_cat.items():
+        idxs.sort(key=lambda i: (-float(scores[i]), -areas_cache[i]))
+        if max_per_category > 0 and len(idxs) > max_per_category:
+            stats["dropped_topk"] += len(idxs) - max_per_category
+            idxs = idxs[:max_per_category]
+        per_frame_candidates.setdefault(f, []).extend(idxs)
+
+    # Per-frame cross-category 2D mask NMS
+    for _f, cand_idxs in per_frame_candidates.items():
+        cand_idxs.sort(key=lambda i: (-float(scores[i]), -areas_cache[i]))
+        accepted: list[int] = []
+        for idx in cand_idxs:
+            m_i = unpacked[idx]
+            a_i = areas_cache[idx]
+            suppressed = False
+            for j in accepted:
+                inter = int((m_i & unpacked[j]).sum())
+                if inter <= 0:
+                    continue
+                a_j = areas_cache[j]
+                iou = inter / max(a_i + a_j - inter, 1)
+                contain = inter / max(min(a_i, a_j), 1)
+                if iou > nms_iou or contain > nms_containment:
+                    suppressed = True
+                    break
+            if suppressed:
+                stats["dropped_nms"] += 1
+            else:
+                accepted.append(idx)
+        keep_indices.extend(accepted)
+
+    keep_indices.sort()
+    stats["kept_total"] = len(keep_indices)
+    if not keep_indices:
+        return (
+            {
+                "frames": np.zeros((0,), dtype=np.int32),
+                "label_ids": np.zeros((0,), dtype=np.int32),
+                "scores": np.zeros((0,), dtype=np.float32),
+                "masks": np.zeros((0, (h * w + 7) // 8), dtype=np.uint8),
+                "shape": np.asarray([h, w], dtype=np.int32),
+                "labels": np.asarray(record["labels"]),
+                "structural": np.asarray(record["structural"], dtype=bool),
+            },
+            stats,
+        )
+
+    sel = np.asarray(keep_indices, dtype=np.int64)
+    return (
+        {
+            "frames": frames[sel],
+            "label_ids": label_ids[sel],
+            "scores": scores[sel],
+            "masks": record["masks"][sel],
+            "shape": np.asarray([h, w], dtype=np.int32),
+            "labels": np.asarray(record["labels"]),
+            "structural": np.asarray(record["structural"], dtype=bool),
+        },
+        stats,
+    )
+
+
+def merge_mask_records(existing: dict[str, Any] | None, new_rec: dict[str, Any]) -> dict[str, Any]:
+    """Incrementally merge a new frame's packed mask dict into the accumulated world mask store."""
     if existing is None or len(existing.get("labels", [])) == 0:
         return new_rec
 
@@ -598,7 +728,7 @@ def merge_mundo_mask_records(existing: dict[str, Any] | None, new_rec: dict[str,
     }
 
 
-class NpuBoxerEngine:
+class BoxEngine:
     """Resident OWLv2 + BoxerNet 3D OBB proposal engine (in-process, NPU/CUDA/CPU compatible)."""
 
     def __init__(
@@ -616,7 +746,7 @@ class NpuBoxerEngine:
             checkpoint_path
             or os.environ.get("PROXY_BOXER_CKPT", "/data/zyd_workspace/models/boxer/boxernet_hw960in2x6d768-c88128f8.ckpt")
         )
-        self.preferred_device = device or os.environ.get("PROXY_MUNDO_DEVICE", "npu:3")
+        self.preferred_device = device or _default_engine_device()
         self.min_conf_2d = float(min_conf_2d)
         self.thresh_3d = float(thresh_3d)
         self.device: str = "cpu"
@@ -670,7 +800,7 @@ class NpuBoxerEngine:
             self._detector = detector
             self._lifter = lifter
             dt = time.perf_counter() - t0
-            print(f"[NpuBoxerEngine] Loaded OWLv2 + BoxerNet on {self.device} in {dt:.2f}s", flush=True)
+            print(f"[BoxEngine] Loaded OWLv2 + BoxerNet on {self.device} in {dt:.2f}s", flush=True)
             return self._detector, self._lifter
 
     def detect_3d_boxes(
@@ -680,7 +810,7 @@ class NpuBoxerEngine:
         categories: list[str],
         thresh_3d: float | None = None,
     ) -> list[dict[str, Any]]:
-        """Detect and multi-view fuse 3D OBBs across accumulated views, returning Mundo-schema boxes."""
+        """Detect and multi-view fuse 3D OBBs across accumulated views, returning canonical box dicts."""
         import cv2
         import torch
 
@@ -794,7 +924,7 @@ class NpuBoxerEngine:
                 cat = str(obb.text_string()).strip() or "object"
                 objects.append(
                     {
-                        "id": f"boxer_{i:04d}",
+                        "id": f"det_{i:04d}",
                         "translation": obb.bb3_center_world.numpy().astype(float).tolist(),
                         "rotation": [float(x) for x in matrix_quaternion(obb.T_world_object.R.numpy())],
                         "scale": obb.bb3_diagonal.numpy().astype(float).tolist(),
@@ -803,13 +933,15 @@ class NpuBoxerEngine:
                         "label": cat,
                         "representation": "box",
                         "orientation_mode": "free",
+                        "views": [0],
+                        "supporting_views": 1,
                     }
                 )
             return objects
 
-        # Multi-view fusion using Boxer's exact fuse_obbs_from_csv (matching Mundo boxer.py:123)
+        # Multi-view OBB fusion across frames
         min_det = 4 if n_views >= 8 else max(1, n_views // 2)
-        with tempfile.TemporaryDirectory(prefix="boxer_fuse_") as tmpdir:
+        with tempfile.TemporaryDirectory(prefix="det_fuse_") as tmpdir:
             csv_path = Path(tmpdir) / "obbs.csv"
             writer = ObbCsvWriter2(str(csv_path))
             for obb_pr_w, t_ns in per_frame_obbs:
@@ -820,9 +952,11 @@ class NpuBoxerEngine:
             for i, inst in enumerate(fused):
                 obb = inst.obb.cpu()
                 cat = str(obb.text_string()).strip() or "object"
+                raw_ts = getattr(inst, "timestamps", None) or getattr(inst, "frames", None) or []
+                det_views = sorted({int(round(t / 1_000_000_000)) for t in raw_ts if t is not None}) if raw_ts else []
                 objects.append(
                     {
-                        "id": f"boxer_{i:04d}",
+                        "id": f"det_{i:04d}",
                         "translation": obb.bb3_center_world.numpy().astype(float).tolist(),
                         "rotation": [float(x) for x in matrix_quaternion(obb.T_world_object.R.numpy())],
                         "scale": obb.bb3_diagonal.numpy().astype(float).tolist(),
@@ -831,6 +965,8 @@ class NpuBoxerEngine:
                         "label": cat,
                         "representation": "box",
                         "orientation_mode": "free",
+                        "views": det_views,
+                        "supporting_views": max(len(det_views), int(min_det)),
                     }
                 )
         return objects

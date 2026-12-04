@@ -1,11 +1,11 @@
-"""FastAPI + WebSocket Real-Time Incremental Mundo World Proxy Bus Server.
+"""FastAPI + WebSocket Real-Time Incremental L1 World Proxy Bus Server.
 
-Clean Mundo-Aligned Incremental Stack (Three.js Frontend):
-- DeepSeek-V4.1-Flash / GLM-5.3-Flash (Multimodal) -> Scene Plan, Mundo Program Composition & Natural-Language Layout Editing
-- npu:3 -> Resident Mundo Reconstruction Stack: Pi3X (geometry + 6-DoF Sim(3) registration) + SAM 3 (instance & structural masks)
-- CPU (multi-core) -> Boxer (OWLv2 + BoxerNet 3D OBB proposals & multi-view fusion)
-- npu:1 -> Depth-Anything-V2-Metric (metric scale anchor for Pi3X)
-- npu:2 -> EdenLive-5B-Diffusers (on-demand photoreal video renderer along Mundo collision-free camera rigs)
+Clean Incremental L1 Stack (Three.js Frontend):
+- DeepSeek-V4.1-Flash / GLM-5.3-Flash (Multimodal) -> L1 Scene Plan, Composition & Layout Editing
+- npu:3 -> Resident Perception Stack: GeoEngine (Pi3X) + SegEngine (SAM 3)
+- CPU (multi-core) -> BoxEngine (OWLv2 + BoxerNet 3D OBB proposals & multi-view fusion)
+- npu:1 -> Depth-Anything-V2-Metric (metric scale anchor)
+- npu:2 -> EdenLive-5B-Diffusers (on-demand photoreal video renderer along collision-free camera rigs)
 """
 
 from __future__ import annotations
@@ -28,14 +28,15 @@ from pydantic import BaseModel
 
 from .deepseek_agent import DeepSeekV4FlashClient, WorldCodingAgent
 from .edenlive_renderer import EdenLive5BNpuRenderer
-from .mundo_engines import NpuBoxerEngine, NpuPi3XEngine, NpuSam3Engine
-from .mundo_pipeline import IncrementalMundoPipeline
+from .engines import BoxEngine, GeoEngine, SegEngine
 from .npu_reconstructor import (
     Npu3DReconstructor,
     export_proxy_bundle_for_rig,
     render_audit_contact_sheet,
 )
+from .pipeline import PIPELINE_VERSION, PipelineConfig, WorldPipeline
 from .proxy_state import WorldProxyState
+from .scene_cache import export_cache_from_proxy
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 STATIC_DIR = ROOT_DIR / "static"
@@ -86,19 +87,23 @@ class ConnectionManager:
             self.active.discard(ws)
 
 
-def create_app(load_model_on_startup: bool = True) -> FastAPI:
+def create_app(
+    load_model_on_startup: bool = True,
+    pipeline_config: PipelineConfig | None = None,
+) -> FastAPI:
     proxy = WorldProxyState()
     reconstructor = Npu3DReconstructor()
-    pi3x_engine = NpuPi3XEngine()
-    sam3_engine = NpuSam3Engine()
-    boxer_engine = NpuBoxerEngine()
+    geo_engine = GeoEngine()
+    seg_engine = SegEngine()
+    box_engine = BoxEngine()
     ds_client = DeepSeekV4FlashClient()
     coding_agent = WorldCodingAgent(ds_client)
-    mundo_pipeline = IncrementalMundoPipeline(
+    world_pipeline = WorldPipeline(
         ds_client,
-        pi3x_engine=pi3x_engine,
-        sam3_engine=sam3_engine,
-        boxer_engine=boxer_engine,
+        geo_engine=geo_engine,
+        seg_engine=seg_engine,
+        box_engine=box_engine,
+        config=pipeline_config or PipelineConfig.from_preset(os.environ.get("PROXY_PIPELINE_PRESET", "l1_p1")),
     )
     edenlive_renderer = EdenLive5BNpuRenderer()
     ws_manager = ConnectionManager()
@@ -114,13 +119,13 @@ def create_app(load_model_on_startup: bool = True) -> FastAPI:
                 await asyncio.to_thread(edenlive_renderer.load)
         yield
 
-    app = FastAPI(title="World Proxy Mundo Bus", version="2.0.0-mundo", lifespan=lifespan)
+    app = FastAPI(title="World Proxy Bus", version=PIPELINE_VERSION, lifespan=lifespan)
     app.state.proxy = proxy
     app.state.reconstructor = reconstructor
-    app.state.pi3x_engine = pi3x_engine
-    app.state.sam3_engine = sam3_engine
-    app.state.boxer_engine = boxer_engine
-    app.state.mundo_pipeline = mundo_pipeline
+    app.state.geo_engine = geo_engine
+    app.state.seg_engine = seg_engine
+    app.state.box_engine = box_engine
+    app.state.pipeline = world_pipeline
     app.state.ds_client = ds_client
     app.state.coding_agent = coding_agent
     app.state.edenlive_renderer = edenlive_renderer
@@ -138,17 +143,19 @@ def create_app(load_model_on_startup: bool = True) -> FastAPI:
     @app.get("/api/health")
     async def health() -> dict[str, Any]:
         models_info = ds_client.available_models()
-        mundo_ready = mundo_pipeline.engines_ready()
+        engines_ready = world_pipeline.engines_ready()
         return {
             "ok": True,
-            "mode": "mundo_incremental",
+            "mode": "l1_incremental",
+            "version": PIPELINE_VERSION,
+            "preset": world_pipeline.config.preset_name,
             "perception_brain": "deepseek-v4.1-flash / glm-5.3-flash (multimodal)",
             "default_model": ds_client.model,
             "models": models_info,
-            "mundo_engines": {
-                **mundo_ready,
+            "engines": {
+                **engines_ready,
                 "active": True,
-                "device": os.environ.get("PROXY_MUNDO_DEVICE", "npu:3"),
+                "device": os.environ.get("PROXY_GEO_DEVICE") or os.environ.get("PROXY_MUNDO_DEVICE") or "npu:3",
             },
             "npu_reconstructor": reconstructor.status(),
             "edenlive_renderer": edenlive_renderer.status(),
@@ -185,7 +192,7 @@ def create_app(load_model_on_startup: bool = True) -> FastAPI:
         except Exception as exc:
             raise HTTPException(status_code=502, detail=str(exc)) from exc
 
-    async def _run_mundo_build(
+    async def _run_world_build(
         pil_img: Image.Image,
         prompt: str,
         fov_deg: float,
@@ -222,11 +229,11 @@ def create_app(load_model_on_startup: bool = True) -> FastAPI:
                 {"type": "harness_progress", "stage": stage, "message": message, "extra": extra or {}}
             )
 
-        await _progress("sensor_depth", "NPU 估计度量深度作为 Pi3X 真实尺度锚点…")
+        await _progress("sensor_depth", "NPU 估计度量深度作为真实尺度锚点…")
         async with npu_lock:
             depth, depth_ms = await asyncio.to_thread(reconstructor.predict_metric_depth, work_img)
 
-        report = await mundo_pipeline.build_world(
+        report = await world_pipeline.build_world(
             proxy,
             rgb=rgb,
             depth=depth,
@@ -267,7 +274,7 @@ def create_app(load_model_on_startup: bool = True) -> FastAPI:
         except Exception as exc:
             raise HTTPException(status_code=400, detail=f"无效图片输入: {exc}") from exc
         async with init_lock:
-            return await _run_mundo_build(pil_img, prompt, fov_deg, supplement=False, model=model)
+            return await _run_world_build(pil_img, prompt, fov_deg, supplement=False, model=model)
 
     @app.post("/api/world/observe")
     async def observe(
@@ -281,7 +288,7 @@ def create_app(load_model_on_startup: bool = True) -> FastAPI:
             raise HTTPException(400, "图片无法读取") from exc
         async with init_lock:
             try:
-                return await _run_mundo_build(photo, prompt, proxy.fov_deg, supplement=True, model=model)
+                return await _run_world_build(photo, prompt, proxy.fov_deg, supplement=True, model=model)
             except ValueError as exc:
                 raise HTTPException(422, str(exc)) from exc
 
@@ -298,7 +305,7 @@ def create_app(load_model_on_startup: bool = True) -> FastAPI:
         with Image.open(sample_path) as im:
             pil_img = im.convert("RGB")
         async with init_lock:
-            return await _run_mundo_build(pil_img, prompt, fov_deg, supplement=False, model=model)
+            return await _run_world_build(pil_img, prompt, fov_deg, supplement=False, model=model)
 
     @app.post("/api/world/edit")
     async def world_edit(req: EditRequest) -> dict[str, Any]:
@@ -398,29 +405,38 @@ def create_app(load_model_on_startup: bool = True) -> FastAPI:
                 "frontiers": rep.get("frontiers") or [],
                 "camera_rigs": rep.get("camera_rigs") or [],
                 "entities": [e.to_metadata_dict() for e in proxy.entities.values()],
-                "mundo_diagnostics": proxy.mundo_diagnostics,
+                "scene_diagnostics": proxy.scene_diagnostics,
             }
         )
 
-    @app.get("/api/world/mundo-scene")
-    async def world_mundo_scene() -> JSONResponse:
+    @app.get("/api/world/scene")
+    async def world_scene() -> JSONResponse:
         return JSONResponse(
             {
-                "active": bool(proxy.mundo_scene is not None),
+                "active": bool(proxy.scene_graph is not None),
                 "world_id": proxy.world_id,
                 "version": proxy.version,
-                "views": len(proxy.mundo_rgbs),
-                "scene": proxy.mundo_scene,
-                "program": proxy.mundo_program,
-                "contract": proxy.mundo_contract,
-                "understanding": proxy.mundo_understanding,
-                "diagnostics": proxy.mundo_diagnostics,
+                "views": len(proxy.scene_rgbs),
+                "scene": proxy.scene_graph,
+                "program": proxy.scene_program,
+                "contract": proxy.scene_contract,
+                "understanding": proxy.scene_understanding,
+                "diagnostics": proxy.scene_diagnostics,
             }
         )
+
+    @app.post("/api/world/save-cache")
+    async def world_save_cache(name: str = Form("")) -> dict[str, Any]:
+        if proxy.scene_geometry is None or not proxy.scene_rgbs:
+            raise HTTPException(status_code=409, detail="当前无已构建的感知缓存可导出")
+        safe_name = "".join(c for c in (name.strip() or proxy.world_id) if c.isalnum() or c in ("_", "-")) or proxy.world_id
+        cache_dir = EXPORTS_DIR / "scene_caches" / safe_name
+        saved = await asyncio.to_thread(export_cache_from_proxy, proxy, cache_dir, scene_id=safe_name)
+        return {"ok": True, "scene_id": safe_name, "cache_dir": str(saved), "views": len(proxy.scene_rgbs)}
 
     @app.post("/api/world/export-proxy-bundle")
     async def world_export_proxy_bundle(
-        rig_id: str = Form("mundo_dolly_in"),
+        rig_id: str = Form("rig_dolly_in"),
         width: int = Form(640),
         height: int = Form(360),
     ) -> dict[str, Any]:
@@ -461,7 +477,7 @@ def create_app(load_model_on_startup: bool = True) -> FastAPI:
 
     @app.post("/api/world/render-video")
     async def world_render_video(
-        rig_id: str = Form("mundo_dolly_in"),
+        rig_id: str = Form("rig_dolly_in"),
         width: int = Form(640),
         height: int = Form(384),
         num_frames: int = Form(25),

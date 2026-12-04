@@ -45,21 +45,24 @@ class ProxyEntity:
     visible: bool = True
     semantic_id: int = 1
     bbox_norm: list[int] | None = None
-    mesh_method: str = "none"  # "coarse_volume" | "parametric_360" | "watertight_box" | "none"
-    confidence_tier: str = "coarse"  # "exact" | "coarse" | "unknown"
+    mesh_method: str = "none"  # "l1_proxy" | "watertight_box" | "none"
+    confidence_tier: str = "coarse"  # "known" | "coarse" | "inferred" | "generated" | "unknown"
     zone: str = "zone_1_adjacent"  # "zone_0_measured" | "zone_1_adjacent" | "zone_2_frontier"
     is_movable: bool = True
     evidence_refs: list[str] = field(default_factory=list)
+    supporting_views: int = 0
+    covisible_views: int = 0
+    source_type: str = "masks"  # "detector" | "masks" | "fused" | "inferred" | "generated"
     local_xyz: np.ndarray = field(default_factory=lambda: np.zeros((0, 3), dtype=np.float32))
     local_rgb: np.ndarray = field(default_factory=lambda: np.zeros((0, 3), dtype=np.uint8))
     mesh: MeshData | None = None
     entity_mask: np.ndarray | None = None
     description: dict[str, Any] | None = None
-    # Mundo-aligned crisp crease edges (local Three.js Y-up segments) and diagnostics
+    # Crisp crease edges (local Three.js Y-up segments) and geometry diagnostics
     edges_f32_b64: str = ""
     num_edges: int = 0
-    mundo_box: dict[str, Any] | None = None
-    mundo_score: dict[str, Any] | None = None
+    world_box: dict[str, Any] | None = None
+    align_score: dict[str, Any] | None = None
 
     def _transform_points(self, pts_local: np.ndarray) -> np.ndarray:
         if len(pts_local) == 0:
@@ -82,9 +85,6 @@ class ProxyEntity:
         return np.zeros((0, 3), dtype=np.float32), np.zeros((0, 3), dtype=np.uint8)
 
     def to_metadata_dict(self) -> dict[str, Any]:
-        parts = (self.description or {}).get("parts") or []
-        observed_parts = [str(p.get("name", "")) for p in parts if not p.get("inferred")]
-        inferred_parts = [str(p.get("name", "")) for p in parts if p.get("inferred")]
         return {
             "entity_id": self.entity_id,
             "label": self.label,
@@ -104,16 +104,16 @@ class ProxyEntity:
             "num_points": int(len(self.local_xyz)),
             "mesh_method": self.mesh_method,
             "confidence_tier": self.confidence_tier,
+            "supporting_views": int(self.supporting_views),
+            "covisible_views": int(self.covisible_views),
+            "source_type": self.source_type,
             "zone": self.zone,
             "is_movable": bool(self.is_movable),
             "evidence_refs": list(self.evidence_refs),
             "description": self.description,
-            "observed_parts": observed_parts,
-            "inferred_parts": inferred_parts,
-            "has_inferred_parts": bool(inferred_parts),
             "num_faces": int(len(self.mesh.faces)) if self.mesh is not None else 0,
             "num_edges": int(self.num_edges),
-            "mundo_score": self.mundo_score,
+            "align_score": self.align_score,
         }
 
     def to_frontend_dict(self) -> dict[str, Any]:
@@ -197,19 +197,20 @@ class WorldProxyState:
         self.floor_polygons_xz: list[list[list[float]]] = []
         self.room_shell_spec: dict[str, Any] | None = None
         self.harness_report: dict[str, Any] | None = None
-        # Persistent incremental Mundo reconstruction state (Z-up canonical frame)
-        self.mundo_rgbs: list[np.ndarray] = []
-        self.mundo_geometry: dict[str, np.ndarray] | None = None
-        self.mundo_masks: dict[str, Any] | None = None
-        self.mundo_boxer_boxes: list[dict[str, Any]] = []
-        self.mundo_plan: dict[str, Any] | None = None
-        self.mundo_scene_frame: dict[str, Any] | None = None
-        self.mundo_program: dict[str, Any] | None = None
-        self.mundo_contract: dict[str, Any] | None = None
-        self.mundo_understanding: dict[str, Any] | None = None
-        self.mundo_scene: dict[str, Any] | None = None
-        self.mundo_diagnostics: dict[str, Any] | None = None
-        self.mundo_camera_rigs: list[dict[str, Any]] = []
+        # Persistent incremental canonical Z-up reconstruction state
+        self.scene_rgbs: list[np.ndarray] = []
+        self.scene_geometry: dict[str, np.ndarray] | None = None
+        self.scene_raw_masks: dict[str, Any] | None = None
+        self.scene_masks: dict[str, Any] | None = None
+        self.detector_boxes: list[dict[str, Any]] = []
+        self.scene_plan: dict[str, Any] | None = None
+        self.scene_frame: dict[str, Any] | None = None
+        self.scene_program: dict[str, Any] | None = None
+        self.scene_contract: dict[str, Any] | None = None
+        self.scene_understanding: dict[str, Any] | None = None
+        self.scene_graph: dict[str, Any] | None = None
+        self.scene_diagnostics: dict[str, Any] | None = None
+        self.camera_rigs: list[dict[str, Any]] = []
         # Layer 1..K: independent entities
         self.entities: dict[str, ProxyEntity] = {}
         self.entity_update_status: dict[str, str] = {}
@@ -267,18 +268,19 @@ class WorldProxyState:
         }
         if world_id is None:
             self.observation_frames = []
-            self.mundo_rgbs = []
-            self.mundo_geometry = None
-            self.mundo_masks = None
-            self.mundo_boxer_boxes = []
-            self.mundo_plan = None
-            self.mundo_scene_frame = None
-            self.mundo_program = None
-            self.mundo_contract = None
-            self.mundo_understanding = None
-            self.mundo_scene = None
-            self.mundo_diagnostics = None
-            self.mundo_camera_rigs = []
+            self.scene_rgbs = []
+            self.scene_geometry = None
+            self.scene_raw_masks = None
+            self.scene_masks = None
+            self.detector_boxes = []
+            self.scene_plan = None
+            self.scene_frame = None
+            self.scene_program = None
+            self.scene_contract = None
+            self.scene_understanding = None
+            self.scene_graph = None
+            self.scene_diagnostics = None
+            self.camera_rigs = []
         self.bg_edges_f32_b64 = ""
         self.bg_num_edges = 0
         self.collision_walls = []
@@ -632,17 +634,17 @@ class WorldProxyState:
             "bg_num_edges": int(self.bg_num_edges),
             "collision_walls": self.collision_walls,
             "floor_polygons_xz": self.floor_polygons_xz,
-            "mundo_diagnostics": self.mundo_diagnostics,
-            "mundo_summary": {
-                "active": bool(self.mundo_scene is not None),
-                "views": int(len(self.mundo_rgbs)),
-                "rooms": int(len((self.mundo_program or {}).get("rooms", []))),
-                "structures": int(len((self.mundo_program or {}).get("structures", []))),
+            "scene_diagnostics": self.scene_diagnostics,
+            "scene_summary": {
+                "active": bool(self.scene_graph is not None),
+                "views": int(len(self.scene_rgbs)),
+                "rooms": int(len((self.scene_program or {}).get("rooms", []))),
+                "structures": int(len((self.scene_program or {}).get("structures", []))),
                 "open_air": bool(
-                    any(r.get("open_sky") for r in (self.mundo_program or {}).get("rooms", []))
+                    any(r.get("open_sky") for r in (self.scene_program or {}).get("rooms", []))
                 ),
             },
-            "camera_rigs": self.mundo_camera_rigs,
+            "camera_rigs": self.camera_rigs,
             "room_shell_spec": self.room_shell_spec,
             "harness_report": self.harness_report,
             "observation_log": (self.harness_report or {}).get("observation_log", []),

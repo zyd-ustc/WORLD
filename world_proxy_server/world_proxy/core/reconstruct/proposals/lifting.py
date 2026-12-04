@@ -160,9 +160,17 @@ def _footprint(xy, theta, low=1.5, high=98.5):
     return lo, hi
 
 
-def fit_box(points, *, floor_contact=0.06):
-    """Upright box around a point set: the yaw with the smallest robust footprint, percentile extents,
-    and a bottom snapped to the floor when the body reaches it."""
+def fit_box(
+    points,
+    *,
+    floor_contact=0.06,
+    scene_axes=(),
+    snap_deg=0.0,
+    max_area_ratio=1.18,
+):
+    """Upright box around a point set: the yaw with the smallest robust footprint (soft-snapped to
+    ``scene_axes`` when within ``snap_deg`` and area inflation stays below ``max_area_ratio``),
+    percentile extents, and a bottom snapped to the floor when the body reaches it."""
     P = np.asarray(points, float)
     if len(P) > 200:  # drop isolated points before taking extents
         distance, _ = cKDTree(P).query(P, k=min(9, len(P)))
@@ -182,6 +190,16 @@ def fit_box(points, *, floor_contact=0.06):
         if area < best[0]:
             best = (area, theta)
     theta = best[1]
+    if scene_axes and snap_deg > 0.0:
+        from ..geometry.axis import nearest_axis_delta_rad
+
+        delta = nearest_axis_delta_rad(theta, scene_axes)
+        if abs(np.degrees(delta)) <= float(snap_deg):
+            cand_theta = theta + delta
+            c_lo, c_hi = _footprint(xy, cand_theta)
+            cand_area = float(np.prod(c_hi - c_lo))
+            if cand_area <= best[0] * float(max_area_ratio):
+                theta = cand_theta
     c, s = np.cos(theta), np.sin(theta)
     rotation = np.array([[c, -s], [s, c]])
     lo, hi = _footprint(xy, theta, 1, 99)
@@ -196,35 +214,101 @@ def fit_box(points, *, floor_contact=0.06):
     )
 
 
-def propose(frames, label_ids, scores, masks, labels, geometry, *, min_views=MIN_VIEWS):
+def covisible_views(box, geometry, detected_views=(), *, border_margin=0.04, occlusion_margin=0.06):
+    """Frames whose camera frustum clearly observes the box center without foreground occlusion."""
+    h, w = geometry["depth"].shape[1:]
+    mx, my = border_margin * w, border_margin * h
+    center = np.asarray(box["translation"], float).reshape(1, 3)
+    scale = np.asarray(box["scale"], float)
+    half_diag = 0.5 * float(np.linalg.norm(scale))
+    seen = set(int(v) for v in detected_views)
+    for f in range(len(geometry["depth"])):
+        if f in seen:
+            continue
+        u, v, z = project(center, geometry, f)
+        zf = float(z[0])
+        uf, vf = float(u[0]), float(v[0])
+        if not np.isfinite(zf) or zf <= 0.12:
+            continue
+        if not (mx <= uf < w - mx and my <= vf < h - my):
+            continue
+        ui, vi = int(round(uf)), int(round(vf))
+        y0, y1 = max(0, vi - 1), min(h, vi + 2)
+        x0, x1 = max(0, ui - 1), min(w, ui + 2)
+        patch_valid = geometry["valid"][f, y0:y1, x0:x1].astype(bool)
+        if not np.any(patch_valid):
+            continue
+        patch_depth = geometry["depth"][f, y0:y1, x0:x1][patch_valid]
+        patch_depth = patch_depth[np.isfinite(patch_depth) & (patch_depth > 0)]
+        if len(patch_depth) == 0:
+            continue
+        obs_z = float(np.median(patch_depth))
+        near_z = max(0.05, zf - half_diag)
+        if obs_z >= near_z * (1.0 - occlusion_margin):
+            seen.add(f)
+    return sorted(seen)
+
+
+def propose(
+    frames,
+    label_ids,
+    scores,
+    masks,
+    labels,
+    geometry,
+    *,
+    min_views=MIN_VIEWS,
+    visibility_aware=True,
+    min_points=MIN_POINTS,
+    scene_axes=(),
+    strong_snap_deg=18.0,
+    soft_snap_deg=10.0,
+):
     """Boxes from the instance masks of all views.
 
     frames, label_ids, scores: (n,) view, index into `labels` and score of each mask; masks: (n, H, W) bool.
+    When `visibility_aware` is True, a single-view candidate is dropped only if it was unoccluded and inside the
+    frustum of at least `min_views` cameras (preventing ghost fragments while keeping newly explored areas).
     Returns (objects, groups); groups[i] lists the masks behind objects[i].
     """
+    from ..geometry.axis import category_snap_deg
+
     kept = np.nonzero(suppress_duplicates(frames, scores, masks))[0]
     frames, scores, masks, label_ids = frames[kept], scores[kept], masks[kept], label_ids[kept]
     ok = [reliable_depth(geometry, f) for f in range(len(geometry["depth"]))]
     rng = np.random.default_rng(0)
     points = [lift_mask(masks[i], geometry, int(frames[i]), ok[int(frames[i])], rng=rng) for i in range(len(kept))]
     objects, groups = [], []
+    n_frames = len(geometry["depth"])
     for members in sorted(associate(frames, masks, points, geometry), key=lambda m: -len(m)):
         views = sorted({int(frames[i]) for i in members})
         P = np.vstack([points[i] for i in members])
-        if len(views) < min(min_views, len(geometry["depth"])) or len(P) < MIN_POINTS:
+        if len(P) < min_points:
             continue
         votes = np.bincount(label_ids[members], weights=scores[members], minlength=len(labels))
         label = labels[int(votes.argmax())]
+        snap_deg = (
+            category_snap_deg(label, strong_deg=strong_snap_deg, soft_deg=soft_snap_deg)
+            if scene_axes
+            else 0.0
+        )
+        box = fit_box(P, scene_axes=scene_axes, snap_deg=snap_deg)
+        covis = covisible_views(box, geometry, views) if visibility_aware else list(range(n_frames))
+        required = min(min_views, len(covis)) if visibility_aware else min(min_views, n_frames)
+        if len(views) < required:
+            continue
         objects.append(
             dict(
                 id=f"seed_{len(objects):04d}",
-                **fit_box(P),
+                **box,
                 confidence=float(scores[members].mean()),
                 category=label,
                 label=label,
                 representation="box",
                 orientation_mode="upright",
                 views=views,
+                covisible_views=covis,
+                supporting_views=len(views),
             )
         )
         groups.append([int(kept[i]) for i in members])
@@ -259,12 +343,20 @@ def merge_boxes(detected, lifted, lifted_rows):
     objects = [dict(o, source="detector") for o in detected]
     rows = {o["id"]: [] for o in objects}
     for box, masks in zip(lifted, lifted_rows):
-        # Same body: each centre inside the other box, or one centre inside the other box of comparable size.
-        # A laptop on a table has its centre inside the table's box but is not the table.
+        # Same body: each centre inside the other box, one centre inside the other of comparable size,
+        # OR same-category lifted surface slab whose centre lies inside the detector's full 3D box
+        # (a single-side mask lift only sees the front face, so its volume can be << detector volume).
         def same(o):
             a, b = _contains(o, box["translation"]), _contains(box, o["translation"])
             ratio = float(np.prod(box["scale"]) / max(np.prod(o["scale"]), 1e-9))
-            return (a and b) or ((a or b) and 0.25 <= ratio <= 4.0)
+            if (a and b) or ((a or b) and 0.25 <= ratio <= 4.0):
+                return True
+            cat_o = str(o.get("category", "")).strip().lower()
+            cat_b = str(box.get("category", "")).strip().lower()
+            same_cat = bool(cat_o and cat_b and (cat_o == cat_b or cat_o in cat_b or cat_b in cat_o))
+            if same_cat and _contains(o, box["translation"], slack=1.20):
+                return True
+            return False
 
         owner = next((o for o in objects[: len(detected)] if same(o)), None)
         if owner is None:
@@ -272,5 +364,10 @@ def merge_boxes(detected, lifted, lifted_rows):
             rows[box["id"]] = list(masks)
         else:
             rows[owner["id"]].extend(masks)
-            owner["views"] = sorted(set(owner.get("views", [])) | set(box.get("views", [])))
+            merged_views = sorted(set(owner.get("views", [])) | set(box.get("views", [])))
+            merged_covis = sorted(set(owner.get("covisible_views", [])) | set(box.get("covisible_views", [])) | set(merged_views))
+            owner["views"] = merged_views
+            owner["covisible_views"] = merged_covis
+            owner["supporting_views"] = len(merged_views)
+            owner["source"] = "fused"
     return objects, rows

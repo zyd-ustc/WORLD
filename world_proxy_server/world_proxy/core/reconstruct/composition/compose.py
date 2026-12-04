@@ -440,19 +440,31 @@ def fill_seed_references(program, seed, geometry):
             )
 
 
-def expand_initial_program(program, seed, geometry):
-    """The full program of an initial answer: seed references filled in, and the fields that the answer leaves out
-    set to what every object starts with (one main body, no parent, no support)."""
+def expand_initial_program(program, seed, geometry, *, preserve_support=True):
+    """The full program of an initial answer: seed references filled in, and default fields completed."""
     program = deepcopy(program)
     fill_seed_references(program, seed, geometry)
+    room_ids = {r["id"] for r in program.get("rooms", [])}
+    obj_ids = {o["id"] for o in program.get("objects", [])}
     for obj in program["objects"]:
         q = obj["box"]["rotation"]
         relation = obj.get("yaw_relation")
+        support = {"target": None}
+        if preserve_support:
+            raw_sup = obj.get("support")
+            target = raw_sup.get("target") if isinstance(raw_sup, dict) else (raw_sup if isinstance(raw_sup, str) else None)
+            if isinstance(target, str) and target.strip():
+                t = target.strip()
+                if t.startswith("floor:"):
+                    if t[6:] in room_ids:
+                        support = {"target": t}
+                elif t in obj_ids and t != obj["id"]:
+                    support = {"target": t}
         obj.update(
             parent_id=None,
             extent_scope="main_body",
             orientation_mode="upright" if abs(q[1]) + abs(q[2]) < 1e-7 or relation else "free",
-            support={"target": None},
+            support=support,
             yaw_relation=relation if isinstance(relation, dict) else None,
         )
     return program
@@ -522,11 +534,11 @@ def compile_checked(program, frame, units, scene_id):
     return scene
 
 
-def initial_scene(response, seed, geometry, open_air):
+def initial_scene(response, seed, geometry, open_air, *, preserve_support=True):
     """The scene of an answer as the refinement session takes it: program, room layout (contract), understanding of
     the spaces and door bindings. Raises ValueError when the answer is not a scene that compiles."""
     frame_count = len(geometry["depth"])
-    program = expand_initial_program(response["program"], seed, geometry)
+    program = expand_initial_program(response["program"], seed, geometry, preserve_support=preserve_support)
     bindings, understanding = response["door_bindings"], response["understanding"]
     validate_understanding(understanding, frame_count)
     layout = response.get("spatial_contract")

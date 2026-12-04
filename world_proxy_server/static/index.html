@@ -243,7 +243,7 @@
             <div class="link-pills">
               <a target="_blank" href="/api/world/glb">导出 .glb</a>
               <a target="_blank" href="/api/world/ply">导出 .ply</a>
-              <a target="_blank" href="/api/world/mundo-scene">Mundo JSON ↗</a>
+              <a target="_blank" href="/api/world/scene">Scene JSON ↗</a>
             </div>
           </div>
         </div>
@@ -251,14 +251,14 @@
 
       <div class="card" id="pipelineCard">
         <div class="section-head">
-          <h2>Mundo 增量管线状态</h2>
-          <span id="pipelineModeBadge" class="pill observed-tag">Mundo 增量</span>
+          <h2>L1 增量管线状态</h2>
+          <span id="pipelineModeBadge" class="pill observed-tag">L1 增量</span>
         </div>
         <div id="calibChips" class="calib-chips">
-          <span class="sub">等待 Pi3X / SAM 3 / Boxer 建图…</span>
+          <span class="sub">等待 Geo / Seg / Box 建图…</span>
         </div>
         <details>
-          <summary style="cursor:pointer;font-weight:560;font-size:12px">展开多模态思维链与 Mundo 诊断</summary>
+          <summary style="cursor:pointer;font-weight:560;font-size:12px">展开多模态思维链与几何诊断</summary>
           <div id="inlineReasoningBox" class="log" style="margin-top:6px">尚无多模态推理记录</div>
         </details>
       </div>
@@ -269,20 +269,20 @@
         <label class="field">自然语言微调布局（不重置视角）<input id="editInput" placeholder="例如：把第二只水瓶向右移 0.15 米" type="text"></label>
         <button id="btnEdit">应用布局修改</button>
       </div>
-      <div class="sub">点击三维视口中的任意物体或下方条目可检视尺寸、支撑间隙与实测/推断部件：</div>
+      <div class="sub">点击三维视口中的任意物体或下方条目可检视尺寸、支撑间隙与 5 级置信层级：</div>
       <div id="entityList" class="entity-list"></div>
     </section>
 
     <section id="diagPanel" aria-label="检查与导出" hidden>
       <div class="card">
-        <h2>Mundo 引擎与物理自检指标</h2>
+        <h2>引擎状态与物理自检指标</h2>
         <div class="status-strip">
-          <span id="mundoBadge">Pi3X/SAM3/Boxer</span>·<span id="npuBadge">Depth</span>·<span id="dsBadge">DeepSeek</span>·<span id="glmBadge">GLM</span>
+          <span id="engineBadge">Geo/Seg/Box</span>·<span id="npuBadge">Depth</span>·<span id="dsBadge">DeepSeek</span>·<span id="glmBadge">GLM</span>
         </div>
         <div class="score-grid">
           <div><div id="scIou" class="score-val">—</div><div class="score-lbl">累计视角 / 空间</div></div>
           <div><div id="scScore" class="score-val">—</div><div class="score-lbl">雕刻 / 穿墙审查</div></div>
-          <div><div id="scTier" class="score-val">—</div><div class="score-lbl">实测 / 推断实体</div></div>
+          <div><div id="scTier" class="score-val">—</div><div class="score-lbl">Known / 其余实体</div></div>
           <div><div id="scFront" class="score-val">—</div><div class="score-lbl">未知边界 / 轨数</div></div>
         </div>
         <p id="narrativeBox" class="sub"></p>
@@ -290,8 +290,8 @@
       </div>
 
       <details open>
-        <summary style="cursor:pointer;font-weight:600;font-size:12.5px">Mundo 几何精修与实体诊断</summary>
-        <div id="calibDetailBox" class="log" style="margin-top:6px">暂无 Mundo 诊断记录</div>
+        <summary style="cursor:pointer;font-weight:600;font-size:12.5px">几何精修与实体诊断</summary>
+        <div id="calibDetailBox" class="log" style="margin-top:6px">暂无诊断记录</div>
         <div id="rawVsSolvedBox" class="log" style="margin-top:6px">暂无实体求解对比</div>
       </details>
 
@@ -320,9 +320,9 @@
           </select>
         </label>
         <label class="check"><input id="chkShowRoom" type="checkbox" checked>房间壳体</label>
-        <label class="check" title="显示 Mundo 折痕边界线（自动隐藏共面三角剖分对角线）"><input id="chkCreaseEdges" type="checkbox" checked>折痕轮廓</label>
+        <label class="check" title="显示折痕边界线（自动隐藏共面三角剖分对角线）"><input id="chkCreaseEdges" type="checkbox" checked>折痕轮廓</label>
         <label class="check" title="剖切隐藏天花板，俯视可见室内多边形布局"><input id="chkCeilingCut" type="checkbox" checked>天花板剖切</label>
-        <label class="check" title="叠加 Mundo 深度滤波后的多视角 RGB 稀疏点云核对对齐"><input id="chkPointCloud" type="checkbox">稀疏点云</label>
+        <label class="check" title="叠加深度滤波后的多视角 RGB 稀疏点云核对对齐"><input id="chkPointCloud" type="checkbox">稀疏点云</label>
         <label class="check"><input id="chkWireframe" type="checkbox">结构线框</label>
         <label class="overlay-ctrl" title="在原机位 0° 下半透明叠加原照片核对轮廓对齐">
           <span>0° 原图叠对</span>
@@ -1103,11 +1103,17 @@
       b1.textContent = sm.text;
       badges.appendChild(b1);
 
-      const infCount = (ent.inferred_parts || []).length;
-      const obsCount = (ent.observed_parts || []).length;
+      const tier = ent.confidence_tier || "coarse";
+      const tierLabel = {
+        known: "Known · 多视角已验",
+        coarse: "Coarse · 单视角粗估",
+        inferred: "Inferred · 语义推断",
+        generated: "Generated · 生成补全",
+        unknown: "Unknown · 证据不足",
+      }[tier] || tier;
       const b2 = document.createElement("span");
-      b2.className = `pill ${infCount > 0 ? "inferred-tag" : "observed-tag"}`;
-      b2.textContent = infCount > 0 ? `实测 ${obsCount} · 推断 ${infCount}` : `全部部件已实测 (${obsCount})`;
+      b2.className = `pill ${tier === "known" ? "observed-tag" : "inferred-tag"}`;
+      b2.textContent = tierLabel;
       badges.appendChild(b2);
 
       const dimsCm = (ent.size || [0, 0, 0]).map(v => (v * 100).toFixed(1)).join(" × ") + " cm";
@@ -1128,9 +1134,8 @@
         ["三维中心", `${posM} · Yaw ${Number(ent.yaw_deg || 0).toFixed(1)}°`],
         ["物理支撑", supText],
         ["接触间隙", gapText],
+        ["置信层级", `${tierLabel} (${ent.supporting_views ?? 0}/${ent.covisible_views ?? 0} 视角)`],
         ["2D 感知框", ent.bbox_norm ? `[${ent.bbox_norm.join(", ")}]` : "—"],
-        ["实测部件", (ent.observed_parts || []).join("、") || "无"],
-        ["推断部件", (ent.inferred_parts || []).join("、") || "无（已全部实测）"],
         ["照片证据", (ent.evidence_refs || []).join(", ") || "场景结构推断"],
       ];
       if (selectedPartInfo) {
@@ -1212,27 +1217,27 @@
 
     function renderHarnessReport(rep, snap) {
       if (!rep) return;
-      const ms = snap?.mundo_summary || {};
-      const md = rep.mundo_diagnostics || {};
+      const ss = snap?.scene_summary || {};
+      const sd = rep.scene_diagnostics || {};
       const rs = snap?.room_shell_spec || {};
       const usedModel = String(rep.model_used || "");
       const modelShort = usedModel.startsWith("glm") ? "GLM-5.3-Flash" : "DeepSeek-V4.1";
-      const source = rep.description_source === "mundo_llm" ? `${modelShort} + Mundo` : "Mundo 几何精修";
+      const source = rep.description_source === "llm" ? `${modelShort} + L1` : "L1 确定性精修";
       document.getElementById("styleBadge").textContent =
-        [rep.scene_style || rep.environment_type, source, `${ms.views || 1} 视角`].filter(Boolean).join(" · ");
+        [rep.scene_style || rep.environment_type, source, `${ss.views || 1} 视角`].filter(Boolean).join(" · ");
       const pmBadge = document.getElementById("pipelineModeBadge");
-      pmBadge.textContent = `Mundo 增量 · ${ms.views || 1} 视角`;
+      pmBadge.textContent = `L1 增量 · ${ss.views || 1} 视角`;
       pmBadge.className = "pill observed-tag";
 
       const ents = snap?.entities || [];
-      const infEnts = ents.filter(e => e.has_inferred_parts).length;
-      document.getElementById("scIou").textContent = `${ms.views || 1} / ${ms.rooms || 1}`;
-      document.getElementById("scScore").textContent = `${md.carved_count ?? 0} / ${md.wall_penetrations ?? 0}`;
-      document.getElementById("scTier").textContent = `${ents.length - infEnts} / ${infEnts}`;
+      const knownEnts = ents.filter(e => e.confidence_tier === "known").length;
+      document.getElementById("scIou").textContent = `${ss.views || 1} / ${ss.rooms || 1}`;
+      document.getElementById("scScore").textContent = `${sd.carved_count ?? 0} / ${sd.wall_penetrations ?? 0}`;
+      document.getElementById("scTier").textContent = `${knownEnts} / ${ents.length - knownEnts}`;
       document.getElementById("scFront").textContent = `${(rep.frontiers || []).length} / ${(rep.camera_rigs || []).length}`;
 
       document.getElementById("narrativeBox").textContent = rep.world_narrative || "";
-      document.getElementById("criticBox").textContent = (md.triage || []).map(t => `${t.object_id}: ${t.reason}`).join("；");
+      document.getElementById("criticBox").textContent = (sd.triage || []).map(t => `${t.object_id}: ${t.reason}`).join("；");
 
       const chips = [];
       const camH = typeof snap?.floor_y === "number" ? -snap.floor_y : null;
@@ -1254,12 +1259,12 @@
 
       // Sensor depth grid + calibration detail
       const calibLines = [];
-      if (rep.mundo_diagnostics) {
-        const md = rep.mundo_diagnostics;
-        const ms = snap?.mundo_summary || {};
+      if (rep.scene_diagnostics) {
+        const sd = rep.scene_diagnostics;
+        const ss = snap?.scene_summary || {};
         calibLines.push(
-          `[Mundo 增量管线] 视角=${ms.views || 1} · 多边形空间=${ms.rooms || 1} · ` +
-          `自由空间雕刻=${md.carved_count ?? 0} · 穿墙冲突=${md.wall_penetrations ?? 0} · 布局检查=${md.layout_issues ?? 0}`
+          `[L1 增量管线] 视角=${ss.views || 1} · 多边形空间=${ss.rooms || 1} · ` +
+          `自由空间雕刻=${sd.carved_count ?? 0} · 穿墙冲突=${sd.wall_penetrations ?? 0} · 物体重叠=${sd.object_overlaps ?? 0} · 布局检查=${sd.layout_issues ?? 0}`
         );
         if (rep.pose_registration) {
           const pr = rep.pose_registration;
@@ -1446,7 +1451,7 @@
 
         const item = document.createElement("div");
         item.className = "entity-item" + (isSel ? " selected" : "");
-        const infCount = (ent.inferred_parts || []).length;
+        const tier = ent.confidence_tier || "coarse";
         item.innerHTML = `
           <div class="entity-head">
             <strong></strong>
@@ -1454,7 +1459,7 @@
           </div>
           <div class="sub" style="margin-top:3px">
             ID: <code>${ent.entity_id}</code> · 支撑: <code>${ent.supported_by}</code> ·
-            ${infCount > 0 ? `推断部件 ${infCount} 个` : "全部部件已实测"}
+            置信: <code>${tier}</code> (${ent.supporting_views ?? 0}v)
           </div>
           <div class="entity-actions" ${isSel ? "" : "hidden"}>
             <button class="mini" data-act="focus">移至跟前观察</button>
@@ -1532,9 +1537,9 @@
     async function refreshHealth() {
       try {
         const r = await fetch("/api/health").then(x => x.json());
-        const me = r.mundo_engines || {};
-        const okList = [me.pi3x && "Pi3X", me.sam3 && "SAM3", me.boxer && "Boxer"].filter(Boolean).join("+");
-        document.getElementById("mundoBadge").textContent = `${okList || "Mundo"}:${me.device || "npu:3"}`;
+        const eng = r.engines || {};
+        const okList = [eng.geo && "Geo", eng.seg && "Seg", eng.box && "Box"].filter(Boolean).join("+");
+        document.getElementById("engineBadge").textContent = `${okList || "L1"}:${eng.device || "npu:3"}`;
         document.getElementById("npuBadge").textContent = `Depth:${r.npu_reconstructor?.device || "npu:1"}`;
         const dsOk = Boolean(r.deepseek_agent?.configured);
         const glmOk = Boolean(r.glm_agent?.configured);

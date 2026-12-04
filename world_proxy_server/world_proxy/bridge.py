@@ -1,8 +1,8 @@
-"""Bridge between vendored Mundo core (Z-up, OpenCV) and Three.js WorldProxyState (Y-up, OpenGL).
+"""Bridge between canonical Z-up OpenCV world coordinates and Three.js Y-up OpenGL coordinates.
 
 Coordinate convention
 ---------------------
-- Mundo canonical frame (``MUNDO_ZUP``):
+- Canonical world frame (``WORLD_ZUP``):
     +X right, +Y forward, +Z up, floor at ``z = 0``.
     Cameras are OpenCV ``c2w`` (+X right, +Y down, +Z forward).
 - Three.js / ``WorldProxyState`` frame (``THREE_YUP``):
@@ -10,11 +10,11 @@ Coordinate convention
     Cameras are OpenGL (+X right, +Y up, -Z forward).
 
 The exact proper orthogonal change of basis (det = +1, preserving triangle winding and handedness) is:
-    R_M2T = [[1, 0, 0],
+    R_W2T = [[1, 0, 0],
              [0, 0, 1],
              [0, -1, 0]]
-    p_three = R_M2T @ p_mundo + [0, floor_y, 0]
-    p_mundo = R_M2T.T @ (p_three - [0, floor_y, 0])
+    p_three = R_W2T @ p_world + [0, floor_y, 0]
+    p_world = R_W2T.T @ (p_three - [0, floor_y, 0])
 """
 
 from __future__ import annotations
@@ -25,23 +25,23 @@ from typing import Any
 
 import numpy as np
 
-from .mesh_builder import MeshData, compute_vertex_normals
-from .mundo_vendor.program.mesh import (
+from .core.program.mesh import (
     MeshPart,
     matrix_quaternion,
     rotation_matrix,
     scene_geometry,
 )
-from .mundo_vendor.proxy.renderer import (
+from .core.proxy.renderer import (
     PLAIN_SURFACES,
     category_color,
     crease_edges,
     layout_boundary_edges,
     smooth_wall_joins,
 )
+from .mesh_builder import MeshData, compute_vertex_normals
 
-# Proper orthogonal basis change: Mundo Z-up -> Three.js Y-up (det = +1)
-R_M2T = np.array(
+# Proper orthogonal basis change: World Z-up -> Three.js Y-up (det = +1)
+R_W2T = np.array(
     [
         [1.0, 0.0, 0.0],
         [0.0, 0.0, 1.0],
@@ -49,7 +49,7 @@ R_M2T = np.array(
     ],
     dtype=np.float64,
 )
-R_T2M = R_M2T.T
+R_T2W = R_W2T.T
 CV_TO_GL_CAM = np.diag([1.0, -1.0, -1.0])
 
 LAYOUT_CATEGORIES = frozenset({"floor", "wall", "ceiling"}) | PLAIN_SURFACES
@@ -57,27 +57,27 @@ DEFAULT_DEPTH_STEP = 0.08
 DEFAULT_MAX_POINTS = 100000
 
 
-def mundo_to_three_points(pts_m: np.ndarray, floor_y: float = 0.0) -> np.ndarray:
-    """Convert (..., 3) points from Mundo Z-up (floor z=0) to Three.js Y-up (floor y=floor_y)."""
-    arr = np.asarray(pts_m, dtype=np.float64)
+def world_to_three_points(pts_w: np.ndarray, floor_y: float = 0.0) -> np.ndarray:
+    """Convert (..., 3) points from canonical World Z-up (floor z=0) to Three.js Y-up (floor y=floor_y)."""
+    arr = np.asarray(pts_w, dtype=np.float64)
     if arr.size == 0:
         return arr.astype(np.float32).reshape(-1, 3)
     shape = arr.shape
     flat = arr.reshape(-1, 3)
-    out = flat @ R_M2T.T
+    out = flat @ R_W2T.T
     out[:, 1] += float(floor_y)
     return out.reshape(shape).astype(np.float32)
 
 
-def three_to_mundo_points(pts_t: np.ndarray, floor_y: float = 0.0) -> np.ndarray:
-    """Convert (..., 3) points from Three.js Y-up (floor y=floor_y) to Mundo Z-up (floor z=0)."""
+def three_to_world_points(pts_t: np.ndarray, floor_y: float = 0.0) -> np.ndarray:
+    """Convert (..., 3) points from Three.js Y-up (floor y=floor_y) to canonical World Z-up (floor z=0)."""
     arr = np.asarray(pts_t, dtype=np.float64)
     if arr.size == 0:
         return arr.astype(np.float64).reshape(-1, 3)
     shape = arr.shape
     flat = arr.reshape(-1, 3).copy()
     flat[:, 1] -= float(floor_y)
-    out = flat @ R_T2M.T
+    out = flat @ R_T2W.T
     return out.reshape(shape)
 
 
@@ -98,16 +98,16 @@ def _euler_yxz_matrix(yaw_deg: float, pitch_deg: float) -> np.ndarray:
     return ry @ rx
 
 
-def mundo_c2w_to_three_camera(
-    c2w_m: np.ndarray,
+def world_c2w_to_three_camera(
+    c2w_w: np.ndarray,
     K: np.ndarray | None = None,
     image_size: tuple[int, int] | None = None,
     floor_y: float = 0.0,
 ) -> dict[str, Any]:
-    """Convert Mundo OpenCV c2w (4x4, Z-up) to a Three.js camera dict (Y-up, OpenGL)."""
-    pose = np.asarray(c2w_m, dtype=np.float64)
-    pos_t = (R_M2T @ pose[:3, 3]) + np.array([0.0, float(floor_y), 0.0], dtype=np.float64)
-    R_three = R_M2T @ pose[:3, :3] @ CV_TO_GL_CAM
+    """Convert World OpenCV c2w (4x4, Z-up) to a Three.js camera dict (Y-up, OpenGL)."""
+    pose = np.asarray(c2w_w, dtype=np.float64)
+    pos_t = (R_W2T @ pose[:3, 3]) + np.array([0.0, float(floor_y), 0.0], dtype=np.float64)
+    R_three = R_W2T @ pose[:3, :3] @ CV_TO_GL_CAM
     # Forward in Three.js camera coords is local -Z -> -R_three[:, 2]
     fwd = -R_three[:, 2]
     horiz = max(1e-8, math.hypot(float(fwd[0]), float(fwd[2])))
@@ -132,20 +132,20 @@ def mundo_c2w_to_three_camera(
     }
 
 
-def three_camera_to_mundo_c2w(
+def three_camera_to_world_c2w(
     position: list[float] | np.ndarray,
     yaw_deg: float = 0.0,
     pitch_deg: float = 0.0,
     floor_y: float = 0.0,
 ) -> np.ndarray:
-    """Convert a Three.js FPS camera (position, yaw_deg, pitch_deg) to Mundo OpenCV c2w (4x4, Z-up)."""
+    """Convert a Three.js FPS camera (position, yaw_deg, pitch_deg) to World OpenCV c2w (4x4, Z-up)."""
     pos_t = np.asarray(position, dtype=np.float64).reshape(3)
     R_three = _euler_yxz_matrix(yaw_deg, pitch_deg)
-    R_m = R_T2M @ R_three @ CV_TO_GL_CAM
-    t_m = R_T2M @ (pos_t - np.array([0.0, float(floor_y), 0.0], dtype=np.float64))
+    R_w = R_T2W @ R_three @ CV_TO_GL_CAM
+    t_w = R_T2W @ (pos_t - np.array([0.0, float(floor_y), 0.0], dtype=np.float64))
     c2w = np.eye(4, dtype=np.float64)
-    c2w[:3, :3] = R_m
-    c2w[:3, 3] = t_m
+    c2w[:3, :3] = R_w
+    c2w[:3, 3] = t_w
     return c2w
 
 
@@ -162,22 +162,20 @@ def intrinsics_from_fov(width: int, height: int, fov_deg: float = 60.0) -> np.nd
     )
 
 
-def mundo_box_to_three_pose(box: dict[str, Any], floor_y: float = 0.0) -> dict[str, Any]:
-    """Convert a Mundo box ({translation, rotation wxyz, scale}) to Three.js pose parameters."""
-    t_m = np.asarray(box["translation"], dtype=np.float64).reshape(3)
-    s_m = np.asarray(box["scale"], dtype=np.float64).reshape(3)
+def world_box_to_three_pose(box: dict[str, Any], floor_y: float = 0.0) -> dict[str, Any]:
+    """Convert a canonical Z-up box ({translation, rotation wxyz, scale}) to Three.js pose parameters."""
+    t_w = np.asarray(box["translation"], dtype=np.float64).reshape(3)
+    s_w = np.asarray(box["scale"], dtype=np.float64).reshape(3)
     q_wxyz = np.asarray(box.get("rotation", [1.0, 0.0, 0.0, 0.0]), dtype=np.float64).reshape(4)
-    R_m = rotation_matrix(q_wxyz)
+    R_w = rotation_matrix(q_wxyz)
 
-    center_t = (R_M2T @ t_m) + np.array([0.0, float(floor_y), 0.0], dtype=np.float64)
-    # Mundo local X -> Three local X, Mundo local Z -> Three local Y, Mundo local Y -> Three local -Z
-    size_t = np.array([max(0.04, s_m[0]), max(0.04, s_m[2]), max(0.04, s_m[1])], dtype=np.float64)
-    # Extract yaw around Mundo +Z (which equals yaw around Three +Y!)
-    x_axis_m = R_m[:, 0]
-    yaw_rad = math.atan2(float(x_axis_m[1]), float(x_axis_m[0]))
+    center_t = (R_W2T @ t_w) + np.array([0.0, float(floor_y), 0.0], dtype=np.float64)
+    size_t = np.array([max(0.04, s_w[0]), max(0.04, s_w[2]), max(0.04, s_w[1])], dtype=np.float64)
+    x_axis_w = R_w[:, 0]
+    yaw_rad = math.atan2(float(x_axis_w[1]), float(x_axis_w[0]))
     yaw_deg = math.degrees(yaw_rad)
 
-    R_three_full = R_M2T @ R_m @ R_T2M
+    R_three_full = R_W2T @ R_w @ R_T2W
     return {
         "center": [float(v) for v in center_t],
         "size": [float(v) for v in size_t],
@@ -186,22 +184,21 @@ def mundo_box_to_three_pose(box: dict[str, Any], floor_y: float = 0.0) -> dict[s
     }
 
 
-def three_pose_to_mundo_box(
+def three_pose_to_world_box(
     center: list[float],
     size: list[float],
     yaw_deg: float = 0.0,
     floor_y: float = 0.0,
 ) -> dict[str, Any]:
-    """Convert Three.js entity pose (center, size, yaw_deg) to a Mundo upright box dict."""
-    c_m = three_to_mundo_points(np.asarray(center, dtype=np.float64), floor_y=floor_y).reshape(3)
-    # Inverse of size_t = [sx_m, sz_m, sy_m] -> s_m = [sx_t, sz_t, sy_t]
-    s_m = [max(0.04, float(size[0])), max(0.04, float(size[2])), max(0.04, float(size[1]))]
+    """Convert Three.js entity pose (center, size, yaw_deg) to a canonical Z-up upright box dict."""
+    c_w = three_to_world_points(np.asarray(center, dtype=np.float64), floor_y=floor_y).reshape(3)
+    s_w = [max(0.04, float(size[0])), max(0.04, float(size[2])), max(0.04, float(size[1]))]
     yr = math.radians(float(yaw_deg))
     q_wxyz = [math.cos(yr * 0.5), 0.0, 0.0, math.sin(yr * 0.5)]
     return {
-        "translation": [float(v) for v in c_m],
+        "translation": [float(v) for v in c_w],
         "rotation": [float(v) for v in q_wxyz],
-        "scale": [float(v) for v in s_m],
+        "scale": [float(v) for v in s_w],
     }
 
 
@@ -223,26 +220,13 @@ def _is_layout_object(obj: dict[str, Any]) -> bool:
     return False
 
 
-def compile_mundo_scene_for_three(
-    mundo_scene: dict[str, Any],
+def compile_scene_for_three(
+    scene_graph: dict[str, Any],
     floor_y: float = -1.2,
 ) -> dict[str, Any]:
-    """Compile a Mundo scene JSON into Three.js-ready geometry, crease edges, and collision surfaces.
-
-    Returns a dictionary containing:
-    - ``bg_mesh``: ``MeshData`` (Y-up) combining all layout surfaces (floors, walls with cut openings,
-      ceilings, terrain/horizon) with per-surface ``parts_meta`` (including ``layer`` & ``is_ceiling``).
-    - ``bg_edges_f32_b64``: base64 float32 ``(2*E, 3)`` crisp Mundo crease/boundary line segments.
-    - ``bg_num_edges``: int count of line segments.
-    - ``entity_meshes``: ``dict[object_id, dict]`` with local-space ``MeshData``, ``edges_f32_b64``,
-      ``num_edges``, ``pose`` (Three.js ``center``, ``size``, ``yaw_deg``), ``category``, ``label``, ``color``.
-    - ``collision_walls``: list of 2D wall footprints ``{"polygon_xz": [[x,z], ...], "y_min": ..., "y_max": ...}``
-      for accurate Three.js walk-mode collision across polygonal rooms and open doorways.
-    - ``floor_polygons_xz``: list of walkable 2D floor polygons in Three.js XZ coordinates.
-    - ``bounds_min`` / ``bounds_max``: overall Y-up bounding box for fallback/UI camera framing.
-    """
-    objects_by_id = {str(o["id"]): o for o in mundo_scene.get("objects", [])}
-    parts: list[MeshPart] = scene_geometry(mundo_scene)
+    """Compile a canonical Z-up scene JSON into Three.js-ready geometry, crease edges, and collision surfaces."""
+    objects_by_id = {str(o["id"]): o for o in scene_graph.get("objects", [])}
+    parts: list[MeshPart] = scene_geometry(scene_graph)
     custom_edges = {**layout_boundary_edges(parts), **smooth_wall_joins(parts)}
 
     bg_verts: list[np.ndarray] = []
@@ -267,7 +251,7 @@ def compile_mundo_scene_for_three(
             f = np.asarray(part.faces, dtype=np.uint32)
             if len(v_m) == 0 or len(f) == 0:
                 continue
-            v_t = mundo_to_three_points(v_m, floor_y=floor_y)
+            v_t = world_to_three_points(v_m, floor_y=floor_y)
             rgb_01 = category_color(cat)
             rgb_u8 = np.clip(np.rint(rgb_01 * 255.0), 0, 255).astype(np.uint8)
             cols = np.broadcast_to(rgb_u8[None, :], (len(v_t), 3)).copy()
@@ -294,7 +278,7 @@ def compile_mundo_scene_for_three(
             bg_v_offset += len(v_t)
             bg_f_offset = f_end
 
-            # Crease edges (skip plain ground/water surfaces just like Mundo viewer/renderer)
+            # Crease edges (skip plain ground/water surfaces)
             if cat not in PLAIN_SURFACES:
                 key = (part.object_id, part.part_id)
                 segs = custom_edges.get(key)
@@ -346,12 +330,12 @@ def compile_mundo_scene_for_three(
             ent_parts_grouped.setdefault(part.object_id, []).append(part)
 
     # Extract walkable room floor polygons from world_program if present
-    wp = mundo_scene.get("world_program") or {}
+    wp = scene_graph.get("world_program") or {}
     for room in wp.get("rooms", []) or []:
         outer = room.get("outer") or []
         if len(outer) >= 3:
-            pts_m = np.array([[float(p[0]), float(p[1]), float(room.get("floor", 0.0))] for p in outer], dtype=np.float64)
-            pts_t = mundo_to_three_points(pts_m, floor_y=floor_y)
+            pts_w = np.array([[float(p[0]), float(p[1]), float(room.get("floor_height", room.get("floor", 0.0)))] for p in outer], dtype=np.float64)
+            pts_t = world_to_three_points(pts_w, floor_y=floor_y)
             floor_polygons_xz.append([[round(float(p[0]), 4), round(float(p[2]), 4)] for p in pts_t])
 
     if bg_verts:
@@ -373,8 +357,8 @@ def compile_mundo_scene_for_three(
         bounds_max = [3.0, float(floor_y) + 2.8, 2.5]
 
     if bg_edge_segs_m:
-        bg_segs_m = np.concatenate(bg_edge_segs_m, axis=0)
-        bg_segs_t = mundo_to_three_points(bg_segs_m, floor_y=floor_y)
+        bg_segs_w = np.concatenate(bg_edge_segs_m, axis=0)
+        bg_segs_t = world_to_three_points(bg_segs_w, floor_y=floor_y)
         bg_edges_b64 = _pack_segments_b64(bg_segs_t)
         bg_num_edges = int(len(bg_segs_t))
     else:
@@ -391,10 +375,12 @@ def compile_mundo_scene_for_three(
         rgb_u8 = [int(np.clip(round(float(c) * 255.0), 0, 255)) for c in rgb_01]
 
         if "box" in obj and obj["box"]:
-            pose = mundo_box_to_three_pose(obj["box"], floor_y=floor_y)
+            pose = world_box_to_three_pose(obj["box"], floor_y=floor_y)
+        elif "translation" in obj and "scale" in obj:
+            pose = world_box_to_three_pose(obj, floor_y=floor_y)
         else:
             all_v_t = np.concatenate(
-                [mundo_to_three_points(p.vertices, floor_y=floor_y) for p in e_parts if len(p.vertices)],
+                [world_to_three_points(p.vertices, floor_y=floor_y) for p in e_parts if len(p.vertices)],
                 axis=0,
             )
             lo, hi = all_v_t.min(axis=0), all_v_t.max(axis=0)
@@ -419,7 +405,7 @@ def compile_mundo_scene_for_three(
         for p in e_parts:
             if len(p.vertices) == 0 or len(p.faces) == 0:
                 continue
-            vt_world = mundo_to_three_points(p.vertices, floor_y=floor_y).astype(np.float64)
+            vt_world = world_to_three_points(p.vertices, floor_y=floor_y).astype(np.float64)
             vt_local = ((vt_world - c_t[None, :]) @ R_inv_yaw.T).astype(np.float32)
             f_arr = np.asarray(p.faces, dtype=np.uint32)
             col_arr = np.broadcast_to(np.asarray(rgb_u8, dtype=np.uint8)[None, :], (len(vt_local), 3)).copy()
@@ -495,7 +481,7 @@ def build_viewer_pointcloud(
     max_points: int = DEFAULT_MAX_POINTS,
     depth_step: float = DEFAULT_DEPTH_STEP,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Build Mundo-style depth-step-filtered multi-view RGB point cloud in Three.js Y-up coordinates."""
+    """Build depth-step-filtered multi-view RGB point cloud in Three.js Y-up coordinates."""
     n_views = min(len(rgbs), len(geometry["depth"]))
     if n_views == 0:
         return np.zeros((0, 3), dtype=np.float32), np.zeros((0, 3), dtype=np.uint8)
@@ -534,24 +520,24 @@ def build_viewer_pointcloud(
 
     if not all_xyz_m:
         return np.zeros((0, 3), dtype=np.float32), np.zeros((0, 3), dtype=np.uint8)
-    xyz_t = mundo_to_three_points(np.concatenate(all_xyz_m, axis=0), floor_y=floor_y)
+    xyz_t = world_to_three_points(np.concatenate(all_xyz_m, axis=0), floor_y=floor_y)
     rgb_u8 = np.concatenate(all_rgb, axis=0).astype(np.uint8)
     return xyz_t, rgb_u8
 
 
-def plan_threejs_camera_rigs(
-    mundo_scene: dict[str, Any],
-    start_c2w_m: np.ndarray,
+def plan_camera_rigs(
+    scene_graph: dict[str, Any],
+    start_c2w_w: np.ndarray,
     K: np.ndarray,
     floor_y: float = -1.2,
     image_size: tuple[int, int] = (640, 480),
     kinds: tuple[str, ...] = ("dolly_in", "orbit_left", "orbit_right", "truck_left"),
     seconds: float = 2.0,
 ) -> list[dict[str, Any]]:
-    """Plan collision-free C2-smooth camera rigs via Mundo's trajectory planner, returned in Three.js Y-up."""
-    from .mundo_vendor.trajectory.plan import plan_path
+    """Plan collision-free C2-smooth camera rigs in Three.js Y-up coordinates."""
+    from .core.trajectory.plan import plan_path
 
-    pose0 = np.asarray(start_c2w_m, dtype=np.float64)
+    pose0 = np.asarray(start_c2w_w, dtype=np.float64)
     p0 = pose0[:3, 3]
     right0 = pose0[:3, 0]
     fwd0 = pose0[:3, 2]
@@ -583,24 +569,24 @@ def plan_threejs_camera_rigs(
             elif kind == "orbit_right":
                 p1 = p0 + right_xy * 0.85 + fwd_xy * 0.35
                 kf = [{"c2w": pose0.tolist()}, {"position": p1.tolist(), "look_at": look_pt.tolist()}]
-            else:  # truck_left / fallback
+            else:
                 p1 = p0 - right_xy * 0.8
                 kf = [{"c2w": pose0.tolist()}, {"position": p1.tolist(), "forward": fwd_xy.tolist()}]
 
-            traj = plan_path(mundo_scene, kf, n_frames, hfov=hfov, clearance=0.22)
-            poses_m = traj.get("c2w")
-            if poses_m is None or len(poses_m) == 0:
+            traj = plan_path(scene_graph, kf, n_frames, hfov=hfov, clearance=0.22)
+            poses_w = traj.get("c2w")
+            if poses_w is None or len(poses_w) == 0:
                 continue
-            idxs = np.linspace(0, len(poses_m) - 1, min(12, len(poses_m)), dtype=int)
+            idxs = np.linspace(0, len(poses_w) - 1, min(12, len(poses_w)), dtype=int)
             keyframes = [
-                mundo_c2w_to_three_camera(np.asarray(poses_m[i]), K=K, image_size=image_size, floor_y=floor_y)
+                world_c2w_to_three_camera(np.asarray(poses_w[i]), K=K, image_size=image_size, floor_y=floor_y)
                 for i in idxs
             ]
             rigs.append(
                 {
-                    "rig_id": f"mundo_{kind}",
+                    "rig_id": f"rig_{kind}",
                     "kind": kind,
-                    "frames": int(len(poses_m)),
+                    "frames": int(len(poses_w)),
                     "fps": 24,
                     "collision_free": bool((traj.get("report") or {}).get("ok", True)),
                     "keyframes": keyframes,
@@ -609,5 +595,5 @@ def plan_threejs_camera_rigs(
                 }
             )
         except Exception as exc:
-            rigs.append({"rig_id": f"mundo_{kind}", "kind": kind, "error": str(exc)})
+            rigs.append({"rig_id": f"rig_{kind}", "kind": kind, "error": str(exc)})
     return rigs
