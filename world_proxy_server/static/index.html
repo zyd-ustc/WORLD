@@ -1,0 +1,1710 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>World Studio · 三维世界探索与同机位增量验收台</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --paper: #faf9f5;
+      --surface: #ffffff;
+      --ink: #1f2623;
+      --muted: #5c6660;
+      --line: #d5dbd4;
+      --soft: #eef0eb;
+      --accent: #235342;
+      --accent-soft: #e3efe9;
+      --warn: #8e5b14;
+      --warn-soft: #fcf3e1;
+      --blue: #1d5d86;
+      --blue-soft: #e4f1fa;
+      font: 13.5px/1.5 -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+      color: var(--ink);
+      background: var(--paper);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      display: grid;
+      grid-template-columns: clamp(320px, 28vw, 400px) minmax(0, 1fr);
+      height: 100vh;
+      height: 100dvh;
+    }
+    [hidden] { display: none !important; }
+    aside, main { min-width: 0; min-height: 0; }
+    aside {
+      overflow: auto;
+      padding: 18px 18px 24px;
+      border-right: 1px solid var(--line);
+      background: var(--paper);
+      scrollbar-width: thin;
+    }
+    main { display: flex; flex-direction: column; background: var(--surface); }
+    h1, h2, h3, p, figure { margin: 0; }
+    h1 { font-size: 20px; letter-spacing: -0.03em; font-weight: 680; }
+    h2 { font-size: 14px; font-weight: 650; }
+    header, .row, .view-head, .camera-bar, .status-strip, .link-pills, .samples, .entity-actions, .diff-pills {
+      display: flex; align-items: center; gap: 7px; flex-wrap: wrap;
+    }
+    header, .view-head, .entity-head, .section-head {
+      display: flex; justify-content: space-between; align-items: center; gap: 8px;
+    }
+    .badge, .sub, .status-strip, figcaption, .score-lbl, .hint { font-size: 12px; color: var(--muted); }
+    #wsBadge::before {
+      content: ""; display: inline-block; width: 7px; height: 7px;
+      background: var(--warn); border-radius: 50%; margin-right: 5px;
+    }
+    #wsBadge.ok::before { background: #2e7d56; }
+    nav { display: flex; margin: 14px 0; border-bottom: 1px solid var(--line); gap: 16px; }
+    nav button {
+      padding: 6px 2px 8px; border: 0; border-bottom: 2px solid transparent;
+      border-radius: 0; background: transparent; color: var(--muted); font-size: 13.5px;
+    }
+    nav button[aria-pressed="true"] { color: var(--ink); border-bottom-color: var(--accent); font-weight: 650; }
+    section, .stack { display: grid; gap: 10px; }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 7px;
+      padding: 11px 12px;
+      display: grid;
+      gap: 8px;
+    }
+    .field { display: grid; gap: 4px; font-size: 12px; font-weight: 560; }
+    input:not([type=checkbox]):not([type=range]), select {
+      font: inherit; min-width: 0; width: 100%; padding: 7px 8px;
+      color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 5px;
+    }
+    input[type=file]::file-selector-button {
+      font: inherit; margin-right: 8px; border: none; border-radius: 4px;
+      background: var(--soft); padding: 3px 7px; color: var(--ink); cursor: pointer;
+    }
+    input[type=checkbox], input[type=range] { accent-color: var(--accent); }
+    button {
+      font: inherit; font-size: 12.5px; border: 1px solid var(--line); border-radius: 5px;
+      padding: 6px 10px; background: var(--surface); color: var(--ink); cursor: pointer;
+      transition: background 0.12s, border-color 0.12s;
+    }
+    button:hover:not(:disabled) { background: var(--soft); }
+    button:disabled { opacity: 0.5; cursor: default; }
+    button.primary { color: #fff; background: var(--accent); border-color: var(--accent); font-weight: 560; }
+    button.primary:hover:not(:disabled) { background: #1b4133; }
+    button.active-toggle {
+      background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 600;
+    }
+    .btn-grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
+    .mini { font-size: 12px; padding: 4px 8px; }
+    .samples button { border: 1px dashed var(--line); background: var(--surface); }
+    a { color: var(--accent); text-underline-offset: 3px; }
+    .link-pills { font-size: 12px; gap: 12px; }
+    .check { display: inline-flex; gap: 4px; align-items: center; color: var(--muted); font-size: 12px; white-space: nowrap; cursor: pointer; }
+    .progress-bar { display: none; font-size: 12.5px; border-left: 3px solid var(--accent); padding: 4px 8px; background: var(--accent-soft); border-radius: 0 4px 4px 0; }
+    .diff-box {
+      background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 9px 10px;
+      display: grid; gap: 6px; font-size: 12px;
+    }
+    .pill {
+      display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px;
+      border-radius: 999px; font-size: 11.5px; font-weight: 560; border: 1px solid transparent;
+    }
+    .pill.added { background: #e3f5eb; color: #1b653e; border-color: #b7e2ca; }
+    .pill.completed { background: var(--blue-soft); color: var(--blue); border-color: #b6d8f0; }
+    .pill.retained { background: var(--warn-soft); color: var(--warn); border-color: #edd5a3; }
+    .pill.unchanged { background: var(--soft); color: var(--muted); border-color: var(--line); }
+    .pill.inferred-tag { background: #fff3dc; color: #94580a; border-color: #efd099; }
+    .pill.observed-tag { background: #e5f3ec; color: #1f5c3f; border-color: #bdddc9; }
+    .preview-row { display: grid; grid-template-columns: 116px minmax(0, 1fr); gap: 10px; align-items: start; }
+    .preview-row img { width: 100%; aspect-ratio: 4/3; object-fit: cover; background: var(--soft); border-radius: 5px; border: 1px solid var(--line); display: block; }
+    .thumb-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
+    .thumb-pair figure { display: grid; gap: 3px; }
+    .thumb-pair img { width: 100%; aspect-ratio: 4/3; object-fit: cover; background: var(--soft); border-radius: 5px; border: 1px solid var(--line); display: none; cursor: pointer; }
+    .calib-chips { display: flex; flex-wrap: wrap; gap: 5px; }
+    .calib-chip { font-size: 11.5px; background: var(--soft); border: 1px solid var(--line); border-radius: 4px; padding: 2px 6px; font-variant-numeric: tabular-nums; }
+    .seg-preview { width: 100%; display: none; background: var(--soft); object-fit: contain; border-radius: 5px; border: 1px solid var(--line); }
+    .score-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .score-val { font-size: 15px; font-weight: 620; font-variant-numeric: tabular-nums; }
+    .log {
+      white-space: pre-wrap; overflow-wrap: anywhere; font: 11.5px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace;
+      background: var(--soft); padding: 8px; border-radius: 5px; max-height: 190px; overflow: auto;
+    }
+    .entity-list { display: grid; gap: 6px; }
+    .entity-item {
+      padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px;
+      background: var(--surface); cursor: pointer;
+    }
+    .entity-item.selected { border-color: var(--accent); background: #f2f7f4; }
+    .entity-head { width: 100%; background: transparent; border: none; text-align: left; padding: 0; }
+    .entity-head strong { font-weight: 620; overflow-wrap: anywhere; }
+    .entity-actions { margin-top: 7px; gap: 4px; }
+    .danger { color: #993f35; }
+    .view-head, .camera-bar { padding: 8px 14px; border-bottom: 1px solid var(--line); background: var(--surface); }
+    .view-head select { width: auto; padding: 5px 8px; }
+    .camera-bar { justify-content: space-between; border-top: 1px solid var(--line); border-bottom: 0; }
+    #viewport { position: relative; flex: 1; min-height: 220px; overflow: hidden; background: #e4e6e0; }
+    #viewport canvas { display: block; touch-action: none; cursor: grab; }
+    #viewport canvas:active { cursor: grabbing; }
+    #refPhotoOverlay {
+      position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+      pointer-events: none; z-index: 2; opacity: 0;
+      box-shadow: 0 0 0 1px rgba(35, 83, 66, 0.35);
+    }
+    #emptyView {
+      position: absolute; z-index: 3; left: 50%; top: 50%; transform: translate(-50%, -50%);
+      background: var(--paper); border: 1px solid var(--line); border-radius: 6px; padding: 8px 14px; font-size: 13px;
+    }
+    .legend-bar {
+      position: absolute; left: 12px; top: 12px; z-index: 3; pointer-events: none;
+      display: flex; gap: 8px; flex-wrap: wrap;
+      background: rgba(250, 249, 245, 0.9); backdrop-filter: blur(6px);
+      border: 1px solid var(--line); border-radius: 6px; padding: 5px 9px; font-size: 11.5px;
+    }
+    .legend-dot { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
+    #collisionToast {
+      position: absolute; left: 12px; bottom: 12px; z-index: 4; pointer-events: none;
+      background: rgba(31, 38, 35, 0.86); color: #fff; border-radius: 5px;
+      padding: 5px 10px; font-size: 12px; display: none;
+    }
+    #inspectCard {
+      position: absolute; right: 12px; top: 12px; z-index: 4; width: min(310px, calc(100% - 24px));
+      background: rgba(255, 255, 255, 0.95); backdrop-filter: blur(8px);
+      border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px;
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.08); display: grid; gap: 6px; font-size: 12px;
+    }
+    #inspectCard h3 { font-size: 13.5px; font-weight: 660; }
+    .kv { display: grid; grid-template-columns: 66px minmax(0, 1fr); gap: 4px 6px; align-items: baseline; }
+    .kv span:first-child { color: var(--muted); }
+    .overlay-ctrl { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+    .overlay-ctrl input[type=range] { width: 84px; }
+    @media (max-width: 820px) {
+      body { display: flex; flex-direction: column; height: auto; }
+      main { order: -1; height: 66vh; min-height: 400px; }
+      aside { overflow: visible; border-right: 0; border-top: 1px solid var(--line); }
+    }
+  </style>
+</head>
+<body>
+  <aside>
+    <header>
+      <div>
+        <h1>World Studio</h1>
+        <div class="sub">单图完整三维代理 · 同机位增量补全验收</div>
+      </div>
+      <span id="wsBadge" class="badge" role="status">连接中</span>
+    </header>
+
+    <nav aria-label="工作区">
+      <button data-panel="scenePanel" aria-controls="scenePanel" aria-pressed="true">场景与增量</button>
+      <button data-panel="entityPanel" aria-controls="entityPanel" aria-pressed="false">物体清单 <span id="entCount">0</span></button>
+      <button data-panel="diagPanel" aria-controls="diagPanel" aria-pressed="false">检查与导出</button>
+    </nav>
+
+    <section id="scenePanel" aria-label="场景与增量">
+      <div class="card">
+        <div class="section-head">
+          <h2>上传照片建模 / 同场景增量补充</h2>
+          <span class="hint">支持同机位或换角度环视</span>
+        </div>
+        <label class="field">多模态建模模型
+          <select id="modelSelect">
+            <option value="deepseek-v4.1-flash">DeepSeek-V4.1-Flash · 多模态</option>
+            <option value="glm-5.3-flash">GLM-5.3-Flash · 多模态 (97-GLM)</option>
+          </select>
+        </label>
+        <label class="field">选择照片<input id="fileInput" type="file" accept="image/*"></label>
+        <label class="field">补充说明（选填）<input id="initPrompt" type="text" placeholder="例如：向右转拍走廊另一侧，或移开挡板露出桌腿"></label>
+        <div class="btn-grid-2">
+          <button class="primary" id="btnInitUpload" disabled>① 从照片新建世界</button>
+          <button id="btnObserve" disabled>② 同场景照片补充</button>
+        </div>
+        <div class="samples">
+          <span class="sub">快速样例：</span>
+          <button class="mini" id="btnInitOffice">办公室样张</button>
+        </div>
+      </div>
+
+      <div id="buildProgress" class="progress-bar" role="status"></div>
+
+      <div class="diff-box" id="diffBox">
+        <div class="section-head">
+          <strong>最近一次观测变更单</strong>
+          <span id="photoStepBadge" class="sub">照片 1</span>
+        </div>
+        <div id="changeLog" class="sub" aria-live="polite">等待载入场景…</div>
+        <div id="diffPills" class="diff-pills"></div>
+      </div>
+
+      <div class="card">
+        <div class="preview-row">
+          <a id="sourceLink" target="_blank" title="点击查看原尺寸参考图"><img id="sourcePreview" alt="当前参考图"></a>
+          <div class="stack" style="gap:5px">
+            <strong style="font-size:12.5px">当前参考图与世界状态</strong>
+            <div id="styleBadge" class="sub">尚未建模</div>
+            <div class="link-pills">
+              <a target="_blank" href="/api/world/glb">导出 .glb</a>
+              <a target="_blank" href="/api/world/ply">导出 .ply</a>
+              <a target="_blank" href="/api/world/mundo-scene">Mundo JSON ↗</a>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card" id="pipelineCard">
+        <div class="section-head">
+          <h2>Mundo 增量管线状态</h2>
+          <span id="pipelineModeBadge" class="pill observed-tag">Mundo 增量</span>
+        </div>
+        <div id="calibChips" class="calib-chips">
+          <span class="sub">等待 Pi3X / SAM 3 / Boxer 建图…</span>
+        </div>
+        <details>
+          <summary style="cursor:pointer;font-weight:560;font-size:12px">展开多模态思维链与 Mundo 诊断</summary>
+          <div id="inlineReasoningBox" class="log" style="margin-top:6px">尚无多模态推理记录</div>
+        </details>
+      </div>
+    </section>
+
+    <section id="entityPanel" aria-label="物体清单" hidden>
+      <div class="card">
+        <label class="field">自然语言微调布局（不重置视角）<input id="editInput" placeholder="例如：把第二只水瓶向右移 0.15 米" type="text"></label>
+        <button id="btnEdit">应用布局修改</button>
+      </div>
+      <div class="sub">点击三维视口中的任意物体或下方条目可检视尺寸、支撑间隙与实测/推断部件：</div>
+      <div id="entityList" class="entity-list"></div>
+    </section>
+
+    <section id="diagPanel" aria-label="检查与导出" hidden>
+      <div class="card">
+        <h2>Mundo 引擎与物理自检指标</h2>
+        <div class="status-strip">
+          <span id="mundoBadge">Pi3X/SAM3/Boxer</span>·<span id="npuBadge">Depth</span>·<span id="dsBadge">DeepSeek</span>·<span id="glmBadge">GLM</span>
+        </div>
+        <div class="score-grid">
+          <div><div id="scIou" class="score-val">—</div><div class="score-lbl">累计视角 / 空间</div></div>
+          <div><div id="scScore" class="score-val">—</div><div class="score-lbl">雕刻 / 穿墙审查</div></div>
+          <div><div id="scTier" class="score-val">—</div><div class="score-lbl">实测 / 推断实体</div></div>
+          <div><div id="scFront" class="score-val">—</div><div class="score-lbl">未知边界 / 轨数</div></div>
+        </div>
+        <p id="narrativeBox" class="sub"></p>
+        <div id="criticBox" class="sub" style="color:var(--warn)"></div>
+      </div>
+
+      <details open>
+        <summary style="cursor:pointer;font-weight:600;font-size:12.5px">Mundo 几何精修与实体诊断</summary>
+        <div id="calibDetailBox" class="log" style="margin-top:6px">暂无 Mundo 诊断记录</div>
+        <div id="rawVsSolvedBox" class="log" style="margin-top:6px">暂无实体求解对比</div>
+      </details>
+
+      <details>
+        <summary style="cursor:pointer;font-weight:600;font-size:12.5px">DeepSeek 多模态推理链与未知项</summary>
+        <div id="amodalBox" class="log" style="margin-top:6px">暂无记录</div>
+        <div id="reasoningBox" class="log" style="margin-top:6px">暂无记录</div>
+      </details>
+
+      <details open>
+        <summary style="cursor:pointer;font-weight:600;font-size:12.5px">运行日志</summary>
+        <div id="logBox" class="log" style="margin-top:6px">等待连接</div>
+      </details>
+    </section>
+  </aside>
+
+  <main>
+    <div class="view-head">
+      <div class="row">
+        <label class="overlay-ctrl">显示：
+          <select id="renderMode" aria-label="显示模式">
+            <option value="evidence" selected>证据分层（实测实心 / 推断半透明）</option>
+            <option value="mesh">实体原色（全实心）</option>
+            <option value="clay">几何白模（查接触）</option>
+            <option value="semantic">持久 ID 着色</option>
+          </select>
+        </label>
+        <label class="check"><input id="chkShowRoom" type="checkbox" checked>房间壳体</label>
+        <label class="check" title="显示 Mundo 折痕边界线（自动隐藏共面三角剖分对角线）"><input id="chkCreaseEdges" type="checkbox" checked>折痕轮廓</label>
+        <label class="check" title="剖切隐藏天花板，俯视可见室内多边形布局"><input id="chkCeilingCut" type="checkbox" checked>天花板剖切</label>
+        <label class="check" title="叠加 Mundo 深度滤波后的多视角 RGB 稀疏点云核对对齐"><input id="chkPointCloud" type="checkbox">稀疏点云</label>
+        <label class="check"><input id="chkWireframe" type="checkbox">结构线框</label>
+        <label class="overlay-ctrl" title="在原机位 0° 下半透明叠加原照片核对轮廓对齐">
+          <span>0° 原图叠对</span>
+          <input id="refOverlaySlider" type="range" min="0" max="80" value="0">
+          <span id="refOverlayPct">0%</span>
+        </label>
+      </div>
+      <span class="hint">左键拖拽转向 · 点击物体检视 · WASD 移动 · Shift 加速 · C 蹲下查桌底</span>
+    </div>
+
+    <div id="viewport">
+      <span id="emptyView">选择照片或点击左侧「① 从照片新建世界」开始构建</span>
+      <img id="refPhotoOverlay" alt="0° 原机位参考图叠对">
+
+      <div class="legend-bar" id="evidenceLegend">
+        <span><i class="legend-dot" style="background:#5b8c73"></i>实测可见部件（实心）</span>
+        <span><i class="legend-dot" style="background:#e59a2e;border:1px dashed #8e5b14"></i>遮挡推断部件（半透明+线框）</span>
+        <span><i class="legend-dot" style="background:#209cee"></i>本轮补全/新增高亮</span>
+      </div>
+
+      <div id="inspectCard" hidden>
+        <div class="section-head">
+          <h3 id="inspTitle">物体</h3>
+          <button class="mini" id="btnCloseInspect" title="关闭检视 (Esc)">✕</button>
+        </div>
+        <div class="row" id="inspBadges"></div>
+        <div class="kv" id="inspKv"></div>
+      </div>
+
+      <div id="collisionToast" role="status"></div>
+    </div>
+
+    <div class="camera-bar">
+      <div class="row" aria-label="探索控制">
+        <button class="mini active-toggle" id="btnMoveMode" title="快捷键 F 切换步行碰撞与自由穿墙">🚶 步行探索（碰撞开启）</button>
+        <button class="mini" id="btnCrouch" title="快捷键 C 蹲下查看桌底与地面接触">🧍 站立平视 (C)</button>
+        <span style="color:var(--line)">|</span>
+        <button class="mini" id="cam0">原机位 0°</button>
+        <button class="mini" id="camUnderDesk">桌底查腿</button>
+        <button class="mini" id="camSide">桌面查接触</button>
+        <button class="mini" id="camTop">俯视全局</button>
+        <button class="mini" id="cam180">后视 180°</button>
+        <button class="mini" id="camTour">环视</button>
+      </div>
+      <div class="status-strip">
+        <span id="hudStats">实体: 0</span>·
+        <span id="hudPose">机位: (0.0, 0.0, 0.0)</span>·
+        <span id="hudFps">FPS: —</span>
+      </div>
+    </div>
+  </main>
+
+  <script>
+    const panels = document.querySelectorAll("[data-panel]");
+    function activatePanel(panelId) {
+      for (const tab of panels) {
+        const active = tab.dataset.panel === panelId;
+        tab.setAttribute("aria-pressed", String(active));
+        document.getElementById(tab.dataset.panel).hidden = !active;
+      }
+    }
+    for (const button of panels) {
+      button.addEventListener("click", () => activatePanel(button.dataset.panel));
+    }
+  </script>
+
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "/static/vendor/three/three.module.min.js"
+      }
+    }
+  </script>
+
+  <script type="module">
+    import * as THREE from "three";
+    import { RoomEnvironment } from "/static/vendor/environments/RoomEnvironment.js";
+
+    const logBox = document.getElementById("logBox");
+    const log = (msg) => {
+      const ts = new Date().toLocaleTimeString();
+      logBox.textContent = `[${ts}] ${msg}\n` + logBox.textContent.slice(0, 6000);
+    };
+
+    const fileInput = document.getElementById("fileInput");
+    const observeBtn = document.getElementById("btnObserve");
+    let worldReady = false;
+    fileInput.addEventListener("change", () => {
+      const hasFile = fileInput.files.length > 0;
+      document.getElementById("btnInitUpload").disabled = !hasFile;
+      observeBtn.disabled = !worldReady || !hasFile;
+    });
+
+    const container = document.getElementById("viewport");
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0xe4e6e0);
+
+    const camera = new THREE.PerspectiveCamera(60, container.clientWidth / container.clientHeight, 0.04, 120);
+    camera.position.set(0, 0, 0);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setSize(container.clientWidth, container.clientHeight);
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.06;
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    container.appendChild(renderer.domElement);
+
+    const pmremGenerator = new THREE.PMREMGenerator(renderer);
+    scene.environment = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
+
+    scene.add(new THREE.HemisphereLight(0xf8fafc, 0x475569, 0.9));
+    const keyLight = new THREE.DirectionalLight(0xfff7ed, 1.25);
+    keyLight.position.set(3.5, 6.0, 2.8);
+    keyLight.castShadow = true;
+    keyLight.shadow.mapSize.set(1024, 1024);
+    scene.add(keyLight);
+    const fillLight = new THREE.DirectionalLight(0xdbeafe, 0.5);
+    fillLight.position.set(-3.5, 3.0, -3.0);
+    scene.add(fillLight);
+
+    const roomGroup = new THREE.Group();
+    const pointCloudGroup = new THREE.Group();
+    const gridGroup = new THREE.Group();
+    const entityGroup = new THREE.Group();
+    const selectionGroup = new THREE.Group();
+    scene.add(roomGroup);
+    scene.add(pointCloudGroup);
+    scene.add(gridGroup);
+    scene.add(entityGroup);
+    scene.add(selectionGroup);
+
+    let lastSnapshot = null;
+    let selectedEntityId = null;
+    let selectedPartInfo = null;
+    let yaw = 0, pitch = 0;
+    let walkMode = true;
+    let isCrouching = false;
+    let autoTour = false;
+    let horizontalFov = 60;
+    const keys = new Set();
+
+    let pointerDownPos = null;
+    let dragging = false;
+    let lastX = 0, lastY = 0;
+    const raycaster = new THREE.Raycaster();
+
+    const collisionToast = document.getElementById("collisionToast");
+    let toastTimer = null;
+    function showCollisionToast(text) {
+      collisionToast.textContent = text;
+      collisionToast.style.display = "block";
+      if (toastTimer) clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => { collisionToast.style.display = "none"; }, 1100);
+    }
+
+    function verticalFov(aspect) {
+      return THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(horizontalFov / 2)) / aspect));
+    }
+
+    function syncRefOverlayLayout() {
+      const ov = document.getElementById("refPhotoOverlay");
+      const srcSize = lastSnapshot?.source_size;
+      if (!srcSize || !srcSize[0] || !srcSize[1]) return;
+      const cw = container.clientWidth, ch = container.clientHeight;
+      const imgAspect = srcSize[0] / srcSize[1];
+      const viewAspect = cw / Math.max(1, ch);
+      // Match horizontal FOV projection of camera at (0,0,0)
+      if (viewAspect >= imgAspect) {
+        ov.style.width = `${cw}px`;
+        ov.style.height = `${Math.round(cw / imgAspect)}px`;
+      } else {
+        ov.style.width = `${cw}px`;
+        ov.style.height = `${Math.round(cw / imgAspect)}px`;
+      }
+    }
+
+    function resizeViewport() {
+      const w = Math.max(1, container.clientWidth);
+      const h = Math.max(1, container.clientHeight);
+      camera.aspect = w / h;
+      camera.fov = verticalFov(camera.aspect);
+      camera.updateProjectionMatrix();
+      renderer.setSize(w, h);
+      syncRefOverlayLayout();
+    }
+    new ResizeObserver(resizeViewport).observe(container);
+
+    function updateCamEuler() {
+      camera.quaternion.setFromEuler(new THREE.Euler(pitch, yaw, 0, "YXZ"));
+    }
+
+    function setTour(active) {
+      autoTour = active;
+      const btn = document.getElementById("camTour");
+      btn.textContent = active ? "停止环视" : "环视";
+      btn.classList.toggle("active-toggle", active);
+    }
+
+    function setWalkMode(enabled) {
+      walkMode = enabled;
+      const btn = document.getElementById("btnMoveMode");
+      btn.textContent = enabled ? "🚶 步行探索（碰撞开启）" : "🕊️ 自由飞行（穿墙观察）";
+      btn.classList.toggle("active-toggle", enabled);
+      document.getElementById("btnCrouch").disabled = !enabled;
+    }
+
+    function setCrouch(crouch) {
+      isCrouching = crouch;
+      const btn = document.getElementById("btnCrouch");
+      btn.textContent = crouch ? "🧎 蹲下查底 (C)" : "🧍 站立平视 (C)";
+      btn.classList.toggle("active-toggle", crouch);
+    }
+
+    document.getElementById("btnMoveMode").addEventListener("click", () => setWalkMode(!walkMode));
+    document.getElementById("btnCrouch").addEventListener("click", () => {
+      if (!walkMode) setWalkMode(true);
+      setCrouch(!isCrouching);
+    });
+
+    // Camera viewpoint presets
+    function getCalibratedPitchRad() {
+      const pDeg = Number(lastSnapshot?.camera_pitch_deg ?? lastSnapshot?.default_camera?.pitch_deg ?? 0);
+      return THREE.MathUtils.degToRad(Number.isFinite(pDeg) ? pDeg : 0);
+    }
+
+    function setOriginView(deg = 0) {
+      setTour(false);
+      setWalkMode(true);
+      setCrouch(false);
+      camera.position.set(0, 0, 0);
+      yaw = THREE.MathUtils.degToRad(deg);
+      pitch = deg === 0 ? getCalibratedPitchRad() : 0;
+      updateCamEuler();
+    }
+
+    document.getElementById("cam0").addEventListener("click", () => setOriginView(0));
+    document.getElementById("cam180").addEventListener("click", () => setOriginView(180));
+    document.getElementById("camTour").addEventListener("click", () => setTour(!autoTour));
+
+    document.getElementById("camUnderDesk").addEventListener("click", () => {
+      setTour(false);
+      setWalkMode(true);
+      setCrouch(true);
+      const fy = lastSnapshot?.floor_y ?? -1.083;
+      camera.position.set(-0.04, fy + 0.36, -0.18);
+      yaw = THREE.MathUtils.degToRad(32);
+      pitch = THREE.MathUtils.degToRad(-6);
+      updateCamEuler();
+    });
+
+    document.getElementById("camSide").addEventListener("click", () => {
+      setTour(false);
+      setWalkMode(true);
+      setCrouch(false);
+      camera.position.set(0.32, -0.12, -0.78);
+      yaw = THREE.MathUtils.degToRad(62);
+      pitch = THREE.MathUtils.degToRad(-14);
+      updateCamEuler();
+    });
+
+    document.getElementById("camTop").addEventListener("click", () => {
+      setTour(false);
+      setWalkMode(false);
+      const fy = lastSnapshot?.floor_y ?? -1.083;
+      camera.position.set(0.0, fy + 3.5, 0.35);
+      yaw = 0;
+      pitch = THREE.MathUtils.degToRad(-64);
+      updateCamEuler();
+    });
+
+    function jumpToObservationCamera(camSpec) {
+      if (!camSpec) { setOriginView(0); return; }
+      setTour(false);
+      setWalkMode(true);
+      setCrouch(false);
+      const cp = camSpec.cam_pos || [0, 0, 0];
+      camera.position.set(Number(cp[0] || 0), 0, Number(cp[2] || 0));
+      yaw = THREE.MathUtils.degToRad(Number(camSpec.cam_yaw_deg || 0));
+      pitch = THREE.MathUtils.degToRad(Number(camSpec.pitch_deg ?? (lastSnapshot?.camera_pitch_deg || 0)));
+      updateCamEuler();
+    }
+
+    // Reference image overlay slider (aligns to latest observation photo's registered camera pose!)
+    const refSlider = document.getElementById("refOverlaySlider");
+    const refOverlay = document.getElementById("refPhotoOverlay");
+    refSlider.addEventListener("input", () => {
+      const val = Number(refSlider.value);
+      document.getElementById("refOverlayPct").textContent = `${val}%`;
+      refOverlay.style.opacity = String(val / 100);
+      if (val > 0) {
+        const obsCams = lastSnapshot?.observation_cameras || [];
+        const latestCam = obsCams.at(-1);
+        const targetYaw = THREE.MathUtils.degToRad(Number(latestCam?.cam_yaw_deg || 0));
+        const targetPitch = latestCam ? THREE.MathUtils.degToRad(Number(latestCam.pitch_deg || 0)) : getCalibratedPitchRad();
+        const targetPos = latestCam?.cam_pos || [0, 0, 0];
+        if (
+          Math.hypot(camera.position.x - targetPos[0], camera.position.z - targetPos[2]) > 0.08
+          || Math.abs(yaw - targetYaw) > 0.05
+          || Math.abs(pitch - targetPitch) > 0.05
+        ) {
+          jumpToObservationCamera(latestCam);
+          const degTxt = Number(latestCam?.cam_yaw_deg || 0).toFixed(1);
+          showCollisionToast(`已自动对齐当前参考图机位 (${degTxt}°) 以便叠图比对`);
+        }
+      }
+    });
+
+    // Pointer look + click-to-inspect
+    renderer.domElement.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0) return;
+      renderer.domElement.setPointerCapture(e.pointerId);
+      setTour(false);
+      dragging = true;
+      lastX = e.clientX;
+      lastY = e.clientY;
+      pointerDownPos = { x: e.clientX, y: e.clientY };
+    });
+
+    renderer.domElement.addEventListener("pointermove", (e) => {
+      if (!dragging) return;
+      const dx = e.clientX - lastX;
+      const dy = e.clientY - lastY;
+      if (Math.abs(dx) > 0 || Math.abs(dy) > 0) {
+        yaw -= dx * 0.0042;
+        pitch = Math.max(-1.45, Math.min(1.45, pitch - dy * 0.0042));
+        lastX = e.clientX;
+        lastY = e.clientY;
+        updateCamEuler();
+      }
+    });
+
+    renderer.domElement.addEventListener("pointerup", (e) => {
+      if (pointerDownPos) {
+        const movedDist = Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y);
+        if (movedDist < 5) {
+          handleViewportClick(e);
+        }
+      }
+      dragging = false;
+      pointerDownPos = null;
+    });
+    renderer.domElement.addEventListener("lostpointercapture", () => { dragging = false; pointerDownPos = null; });
+
+    renderer.domElement.addEventListener("wheel", (e) => {
+      e.preventDefault();
+      setTour(false);
+      const step = -Math.sign(e.deltaY) * 0.30;
+      if (walkMode) {
+        const nx = camera.position.x + (-Math.sin(yaw)) * step;
+        const nz = camera.position.z + (-Math.cos(yaw)) * step;
+        applyWalkPosition(nx, nz);
+      } else {
+        const dir = new THREE.Vector3();
+        camera.getWorldDirection(dir);
+        camera.position.addScaledVector(dir, step);
+      }
+    }, { passive: false });
+
+    window.addEventListener("keydown", (e) => {
+      if (["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName)) return;
+      if (e.code === "KeyC" && !e.repeat) {
+        if (!walkMode) setWalkMode(true);
+        setCrouch(!isCrouching);
+        return;
+      }
+      if (e.code === "KeyF" && !e.repeat) {
+        setWalkMode(!walkMode);
+        return;
+      }
+      if (e.code === "Escape") {
+        selectedEntityId = null;
+        selectedPartInfo = null;
+        applyWorldSnapshot(lastSnapshot);
+        return;
+      }
+      setTour(false);
+      keys.add(e.code);
+    });
+    window.addEventListener("keyup", (e) => keys.delete(e.code));
+
+    document.getElementById("btnCloseInspect").addEventListener("click", () => {
+      selectedEntityId = null;
+      selectedPartInfo = null;
+      applyWorldSnapshot(lastSnapshot);
+    });
+
+    function handleViewportClick(e) {
+      if (!lastSnapshot) return;
+      const rect = renderer.domElement.getBoundingClientRect();
+      const ndc = new THREE.Vector2(
+        ((e.clientX - rect.left) / rect.width) * 2 - 1,
+        -((e.clientY - rect.top) / rect.height) * 2 + 1
+      );
+      raycaster.setFromCamera(ndc, camera);
+      const hits = raycaster.intersectObjects(entityGroup.children, true).filter(h => h.object.isMesh);
+      if (hits.length === 0) {
+        if (selectedEntityId) {
+          selectedEntityId = null;
+          selectedPartInfo = null;
+          applyWorldSnapshot(lastSnapshot);
+        }
+        return;
+      }
+      const topHit = hits[0];
+      let node = topHit.object;
+      while (node && !node.userData?.entity) node = node.parent;
+      const ent = node?.userData?.entity;
+      if (!ent) return;
+
+      let hitPart = null;
+      const partsMeta = ent.mesh?.parts_meta || [];
+      if (typeof topHit.faceIndex === "number" && partsMeta.length > 0) {
+        hitPart = partsMeta.find(pm => topHit.faceIndex >= pm.face_start && topHit.faceIndex < pm.face_end) || null;
+      }
+      selectedEntityId = ent.entity_id;
+      selectedPartInfo = hitPart;
+      applyWorldSnapshot(lastSnapshot);
+    }
+
+    // --- Part-aware 2D XZ Collision Engine for Walk Mode ---
+    function isBlockedAtXZ(px, pz, eyeY) {
+      if (!lastSnapshot) return null;
+      const R = 0.18;
+      const fy = lastSnapshot.floor_y ?? -1.083;
+      const bodyBot = fy + 0.11; // step over <=10cm floor sills (e.g. partition bottom rail)
+      const bodyTop = eyeY + 0.12;
+
+      const cWalls = lastSnapshot.collision_walls || [];
+      if (cWalls.length > 0) {
+        // Mundo exact polygonal wall-segment collision (respects cut doorways & L-shaped rooms!)
+        for (const w of cWalls) {
+          if (w.y_max < bodyBot || w.y_min > bodyTop) continue;
+          const dx = px - w.center_xz[0];
+          const dz = pz - w.center_xz[1];
+          const pu = dx * w.u_axis[0] + dz * w.u_axis[1];
+          const pv = dx * w.v_axis[0] + dz * w.v_axis[1];
+          const nearU = Math.max(w.u_range[0], Math.min(w.u_range[1], pu));
+          const nearV = Math.max(w.v_range[0], Math.min(w.v_range[1], pv));
+          if ((pu - nearU) ** 2 + (pv - nearV) ** 2 < R * R) {
+            return `建筑墙体 (${w.object_id || "wall"})`;
+          }
+        }
+      } else {
+        const rs = lastSnapshot.room_shell_spec;
+        if (rs && ["indoor_room", "semi_open"].includes(rs.environment_type)) {
+          const [minX, , minZ] = rs.bounds_min;
+          const [maxX, , maxZ] = rs.bounds_max;
+          const midX = 0.5 * (minX + maxX);
+          const midZ = 0.5 * (minZ + maxZ);
+          const roomRad = THREE.MathUtils.degToRad(rs.yaw_deg || 0);
+          const cr = Math.cos(roomRad), sr = Math.sin(roomRad);
+          const rx = px * cr - pz * sr;
+          const rz = px * sr + pz * cr;
+          const openings = rs.openings || [];
+          const canPassWall = (wallName, coordAlongWall) => openings.some(op => {
+            if (op.wall !== wallName) return false;
+            if (op.type !== "door" && (op.sill_y ?? 1.0) > 0.25) return false;
+            const center = (wallName === "north" || wallName === "south" ? midX : midZ) + (op.offset || 0);
+            return Math.abs(coordAlongWall - center) <= Math.max(0.05, op.width * 0.5 - R);
+          });
+
+          if (rx < minX + R && !canPassWall("west", rz)) return "左侧墙面";
+          if (rx > maxX - R && !canPassWall("east", rz)) return "右侧墙面";
+          if (rz < minZ + R && !canPassWall("north", rx)) return "前方尽头墙面";
+          if (rz > maxZ - R && !canPassWall("south", rx)) return "后方墙面";
+        }
+      }
+
+      for (const ent of (lastSnapshot.entities || [])) {
+        if (!ent.visible) continue;
+        const [cx, cy, cz] = ent.center || [0, 0, -2];
+        const [scx, scy, scz] = ent.scale || [1, 1, 1];
+        const rad = THREE.MathUtils.degToRad(ent.yaw_deg || 0);
+        const ca = Math.cos(rad), sa = Math.sin(rad);
+        const dx = px - cx, dz = pz - cz;
+        // Inverse of Three.js Y rotation: local scaled coords
+        const lx = ca * dx - sa * dz;
+        const lz = sa * dx + ca * dz;
+
+        const parts = ent.mesh?.parts_meta;
+        const hasLocalBoxes = Array.isArray(parts) && parts.length > 0 && parts.every(p => p.local_center && p.local_size);
+        if (hasLocalBoxes) {
+          for (const pm of parts) {
+            const pcy = cy + pm.local_center[1] * scy;
+            const phy = 0.5 * pm.local_size[1] * scy;
+            if (pcy + phy < bodyBot || pcy - phy > bodyTop) continue;
+            const pcx = pm.local_center[0] * scx;
+            const pcz = pm.local_center[2] * scz;
+            const phx = 0.5 * pm.local_size[0] * scx;
+            const phz = 0.5 * pm.local_size[2] * scz;
+            const nearX = Math.max(pcx - phx, Math.min(pcx + phx, lx));
+            const nearZ = Math.max(pcz - phz, Math.min(pcz + phz, lz));
+            if ((lx - nearX) ** 2 + (lz - nearZ) ** 2 < R * R) {
+              return `${ent.label} (${ent.entity_id} · ${pm.name})`;
+            }
+          }
+        } else {
+          const [sx, sy, sz] = ent.size || [0.5, 0.5, 0.5];
+          if (cy + sy * 0.5 < bodyBot || cy - sy * 0.5 > bodyTop) continue;
+          const nearX = Math.max(-sx * 0.5, Math.min(sx * 0.5, lx));
+          const nearZ = Math.max(-sz * 0.5, Math.min(sz * 0.5, lz));
+          if ((lx - nearX) ** 2 + (lz - nearZ) ** 2 < R * R) {
+            return `${ent.label} (${ent.entity_id})`;
+          }
+        }
+      }
+      return null;
+    }
+
+    function applyWalkPosition(targetX, targetZ) {
+      const curX = camera.position.x;
+      const curZ = camera.position.z;
+      const eyeY = camera.position.y;
+      const hitBoth = isBlockedAtXZ(targetX, targetZ, eyeY);
+      if (!hitBoth) {
+        camera.position.x = targetX;
+        camera.position.z = targetZ;
+        return;
+      }
+      // Slide along room-aligned axes first (handles diagonal corridors smoothly!), then world axes
+      const mvX = targetX - curX, mvZ = targetZ - curZ;
+      const roomRad = THREE.MathUtils.degToRad(lastSnapshot?.room_shell_spec?.yaw_deg || 0);
+      const cr = Math.cos(roomRad), sr = Math.sin(roomRad);
+      // Room Z axis in world: (sr, cr); Room X axis in world: (cr, -sr)
+      const projRZ = mvX * sr + mvZ * cr;
+      const projRX = mvX * cr - mvZ * sr;
+      const slideZ = [curX + projRZ * sr, curZ + projRZ * cr];
+      const slideX = [curX + projRX * cr, curZ - projRX * sr];
+      if (Math.abs(projRZ) > 1e-4 && !isBlockedAtXZ(slideZ[0], slideZ[1], eyeY)) {
+        camera.position.x = slideZ[0];
+        camera.position.z = slideZ[1];
+      } else if (Math.abs(projRX) > 1e-4 && !isBlockedAtXZ(slideX[0], slideX[1], eyeY)) {
+        camera.position.x = slideX[0];
+        camera.position.z = slideX[1];
+      } else if (!isBlockedAtXZ(targetX, curZ, eyeY)) {
+        camera.position.x = targetX;
+      } else if (!isBlockedAtXZ(curX, targetZ, eyeY)) {
+        camera.position.z = targetZ;
+      }
+      showCollisionToast(`碰撞阻挡：${hitBoth}`);
+    }
+
+    function b64ToBytes(b64) {
+      const bin = atob(b64);
+      const out = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+      return out;
+    }
+
+    function buildGeometryFromDict(meshDict) {
+      const nv = meshDict.num_vertices || 0;
+      const nf = meshDict.num_faces || 0;
+      if (nv === 0 || nf === 0) return null;
+
+      const vBytes = b64ToBytes(meshDict.vertices_f32_b64);
+      const nBytes = b64ToBytes(meshDict.normals_f32_b64);
+      const cBytes = b64ToBytes(meshDict.colors_u8_b64);
+      const fBytes = b64ToBytes(meshDict.faces_u32_b64);
+
+      const verts = new Float32Array(vBytes.buffer, vBytes.byteOffset, nv * 3);
+      const norms = new Float32Array(nBytes.buffer, nBytes.byteOffset, nv * 3);
+      const faces = new Uint32Array(fBytes.buffer, fBytes.byteOffset, nf * 3);
+      const colors = new Float32Array(nv * 3);
+      for (let i = 0; i < nv * 3; i++) colors[i] = cBytes[i] / 255.0;
+
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute("position", new THREE.BufferAttribute(verts, 3));
+      geo.setAttribute("normal", new THREE.BufferAttribute(norms, 3));
+      geo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+      geo.setIndex(new THREE.BufferAttribute(faces, 1));
+      return geo;
+    }
+
+    function buildEdgeLines(edgesB64, numEdges, colorHex = 0x1e293b, opacity = 0.72) {
+      if (!edgesB64 || !numEdges) return null;
+      const bytes = b64ToBytes(edgesB64);
+      const pts = new Float32Array(bytes.buffer, bytes.byteOffset, numEdges * 6);
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute("position", new THREE.BufferAttribute(pts, 3));
+      const mat = new THREE.LineBasicMaterial({ color: colorHex, transparent: opacity < 0.99, opacity });
+      return new THREE.LineSegments(geo, mat);
+    }
+
+    function buildPointCloudObject(snap) {
+      if (!snap.xyz_f32_b64 || !snap.rgb_u8_b64 || !snap.bg_points) return null;
+      const xyzBytes = b64ToBytes(snap.xyz_f32_b64);
+      const rgbBytes = b64ToBytes(snap.rgb_u8_b64);
+      const count = Math.min(Math.floor(xyzBytes.byteLength / 12), Math.floor(rgbBytes.byteLength / 3));
+      if (count <= 0) return null;
+      const xyz = new Float32Array(xyzBytes.buffer, xyzBytes.byteOffset, count * 3);
+      const cols = new Float32Array(count * 3);
+      for (let i = 0; i < count * 3; i++) cols[i] = rgbBytes[i] / 255.0;
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute("position", new THREE.BufferAttribute(xyz, 3));
+      geo.setAttribute("color", new THREE.BufferAttribute(cols, 3));
+      const mat = new THREE.PointsMaterial({ size: 0.028, vertexColors: true, sizeAttenuation: true });
+      return new THREE.Points(geo, mat);
+    }
+
+    function buildRoomObject(meshDict, mode, hideCeiling = true) {
+      const geo = buildGeometryFromDict(meshDict);
+      if (!geo) return null;
+      const mat = new THREE.MeshStandardMaterial({
+        color: mode === "semantic" ? 0x334155 : 0xffffff,
+        vertexColors: mode !== "semantic" && mode !== "clay",
+        roughness: 0.88,
+        metalness: 0.02,
+        // DoubleSide for Mundo open-plan walls, FrontSide for legacy enclosed boxes
+        side: (meshDict.parts_meta && meshDict.parts_meta.length > 0) ? THREE.DoubleSide : THREE.FrontSide,
+      });
+      if (mode === "clay") mat.color.setHex(0xd8ddd8);
+
+      const partsMeta = meshDict.parts_meta || [];
+      if (hideCeiling && partsMeta.some(pm => pm.is_ceiling)) {
+        geo.clearGroups();
+        const hiddenMat = new THREE.MeshBasicMaterial({ visible: false });
+        for (const pm of partsMeta) {
+          const count = Math.max(0, (pm.face_end - pm.face_start) * 3);
+          if (count > 0) geo.addGroup(pm.face_start * 3, count, pm.is_ceiling ? 1 : 0);
+        }
+        const mesh = new THREE.Mesh(geo, [mat, hiddenMat]);
+        mesh.receiveShadow = true;
+        return mesh;
+      }
+
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.receiveShadow = true;
+      return mesh;
+    }
+
+    function buildEntityObject(ent, mode, showWire, isSel) {
+      const meshDict = ent.mesh;
+      if (!meshDict) return null;
+      const geo = buildGeometryFromDict(meshDict);
+      if (!geo) return null;
+
+      const [r, g, b] = ent.color || [56, 189, 248];
+      const semHex = (r << 16) | (g << 8) | b;
+      const partsMeta = meshDict.parts_meta || [];
+      const isPureInferredEntity = ent.confidence_tier === "inferred";
+      const hasPartSplit = mode === "evidence" && partsMeta.length > 0;
+
+      const holder = new THREE.Group();
+      let meshObj;
+
+      if (hasPartSplit) {
+        geo.clearGroups();
+        const inferredSlices = [];
+        for (const pm of partsMeta) {
+          const count = Math.max(0, (pm.face_end - pm.face_start) * 3);
+          const isInf = Boolean(pm.inferred || isPureInferredEntity);
+          geo.addGroup(pm.face_start * 3, count, isInf ? 1 : 0);
+          if (isInf && count > 0) inferredSlices.push(pm);
+        }
+        const solidMat = new THREE.MeshStandardMaterial({
+          vertexColors: true,
+          roughness: 0.68,
+          metalness: 0.06,
+          emissive: isSel ? new THREE.Color(0x235342) : new THREE.Color(0x000000),
+          emissiveIntensity: isSel ? 0.20 : 0.0,
+          side: THREE.DoubleSide,
+        });
+        const inferredMat = new THREE.MeshStandardMaterial({
+          color: 0xf59e0b,
+          vertexColors: true,
+          transparent: true,
+          opacity: 0.40,
+          depthWrite: false,
+          roughness: 0.55,
+          metalness: 0.04,
+          side: THREE.DoubleSide,
+        });
+        meshObj = new THREE.Mesh(geo, [solidMat, inferredMat]);
+        meshObj.castShadow = true;
+        meshObj.receiveShadow = true;
+        holder.add(meshObj);
+
+        // Add crisp dashed/amber structural edge boxes on inferred parts so user clearly sees inferred geometry
+        for (const pm of inferredSlices) {
+          if (!pm.local_size || !pm.local_center) continue;
+          const bGeo = new THREE.BoxGeometry(
+            Math.max(0.01, pm.local_size[0]),
+            Math.max(0.01, pm.local_size[1]),
+            Math.max(0.01, pm.local_size[2])
+          );
+          const edges = new THREE.LineSegments(
+            new THREE.EdgesGeometry(bGeo),
+            new THREE.LineBasicMaterial({ color: 0xd97706, transparent: true, opacity: 0.85 })
+          );
+          edges.position.set(...pm.local_center);
+          holder.add(edges);
+        }
+      } else {
+        let mat;
+        if (mode === "clay") {
+          mat = new THREE.MeshStandardMaterial({
+            color: isSel ? 0x86efac : 0xf1f5f9,
+            roughness: 0.76,
+            metalness: 0.04,
+            side: THREE.DoubleSide,
+          });
+        } else if (mode === "semantic") {
+          mat = new THREE.MeshStandardMaterial({
+            color: semHex,
+            roughness: 0.62,
+            metalness: 0.05,
+            side: THREE.DoubleSide,
+          });
+        } else {
+          mat = new THREE.MeshStandardMaterial({
+            vertexColors: true,
+            roughness: 0.70,
+            metalness: 0.06,
+            emissive: isSel ? new THREE.Color(0x235342) : new THREE.Color(0x000000),
+            emissiveIntensity: isSel ? 0.22 : 0.0,
+            side: THREE.DoubleSide,
+          });
+        }
+        meshObj = new THREE.Mesh(geo, mat);
+        meshObj.castShadow = true;
+        meshObj.receiveShadow = true;
+        holder.add(meshObj);
+      }
+
+      if (showWire || mode === "clay") {
+        const wf = new THREE.LineSegments(
+          new THREE.EdgesGeometry(geo, 22),
+          new THREE.LineBasicMaterial({ color: 0x334155, transparent: true, opacity: 0.35 })
+        );
+        holder.add(wf);
+      }
+
+      return holder;
+    }
+
+    function clearGroup(g) { while (g.children.length > 0) g.remove(g.children[0]); }
+
+    async function sendDirectOps(ops, summary) {
+      const resp = await fetch("/api/world/ops", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ops, summary }),
+      });
+      const data = await resp.json();
+      if (resp.ok) applyWorldSnapshot(data.snapshot);
+    }
+
+    function statusMeta(st) {
+      return {
+        added: { text: "本轮新增", cls: "added" },
+        completed: { text: "部件已补全", cls: "completed" },
+        revised: { text: "几何已修订", cls: "completed" },
+        retained: { text: "遮挡保留", cls: "retained" },
+        unchanged: { text: "未变保持", cls: "unchanged" },
+        initial: { text: "首图建立", cls: "unchanged" },
+      }[st] || { text: "已建模", cls: "unchanged" };
+    }
+
+    function renderInspectCard(snap) {
+      const card = document.getElementById("inspectCard");
+      const entities = snap?.entities || [];
+      const ent = entities.find(e => e.entity_id === selectedEntityId);
+      if (!ent) {
+        card.hidden = true;
+        return;
+      }
+      card.hidden = false;
+      document.getElementById("inspTitle").textContent = `${ent.label} · ${ent.entity_id}`;
+      const badges = document.getElementById("inspBadges");
+      badges.innerHTML = "";
+
+      const sm = statusMeta(ent.update_status);
+      const b1 = document.createElement("span");
+      b1.className = `pill ${sm.cls}`;
+      b1.textContent = sm.text;
+      badges.appendChild(b1);
+
+      const infCount = (ent.inferred_parts || []).length;
+      const obsCount = (ent.observed_parts || []).length;
+      const b2 = document.createElement("span");
+      b2.className = `pill ${infCount > 0 ? "inferred-tag" : "observed-tag"}`;
+      b2.textContent = infCount > 0 ? `实测 ${obsCount} · 推断 ${infCount}` : `全部部件已实测 (${obsCount})`;
+      badges.appendChild(b2);
+
+      const dimsCm = (ent.size || [0, 0, 0]).map(v => (v * 100).toFixed(1)).join(" × ") + " cm";
+      const posM = (ent.center || [0, 0, 0]).map(v => Number(v).toFixed(2)).join(", ") + " m";
+      const parentEnt = entities.find(c => c.entity_id === ent.supported_by);
+      const supText = parentEnt
+        ? `${parentEnt.label} (${parentEnt.entity_id})`
+        : ({ floor: "地面 (floor)", water: "水面", wall: "贴墙安装 (wall)", free: "墙装/悬空 (free)" }[ent.supported_by] || ent.supported_by);
+
+      let gapText = "—";
+      if (typeof ent.contact_gap_m === "number") {
+        const mm = Math.abs(ent.contact_gap_m * 1000);
+        gapText = `${mm.toFixed(1)} mm ${mm <= 5.0 ? "✅ 接触严密" : "⚠️ 检查间隙"}`;
+      }
+
+      const rows = [
+        ["估计尺寸", dimsCm],
+        ["三维中心", `${posM} · Yaw ${Number(ent.yaw_deg || 0).toFixed(1)}°`],
+        ["物理支撑", supText],
+        ["接触间隙", gapText],
+        ["2D 感知框", ent.bbox_norm ? `[${ent.bbox_norm.join(", ")}]` : "—"],
+        ["实测部件", (ent.observed_parts || []).join("、") || "无"],
+        ["推断部件", (ent.inferred_parts || []).join("、") || "无（已全部实测）"],
+        ["照片证据", (ent.evidence_refs || []).join(", ") || "场景结构推断"],
+      ];
+      if (selectedPartInfo) {
+        rows.unshift([
+          "点击部件",
+          `${selectedPartInfo.name}（${selectedPartInfo.inferred ? "遮挡推断" : "实测可见"}）`,
+        ]);
+      }
+      const kv = document.getElementById("inspKv");
+      kv.innerHTML = rows.map(([k, v]) => `<span>${k}</span><span>${v}</span>`).join("");
+    }
+
+    function renderDiffBanner(snap) {
+      const logArr = snap?.observation_log || snap?.harness_report?.observation_log || [];
+      const latest = logArr.at(-1);
+      const pillsBox = document.getElementById("diffPills");
+      pillsBox.innerHTML = "";
+      if (!latest) {
+        document.getElementById("photoStepBadge").textContent = "未建模";
+        document.getElementById("changeLog").textContent = "等待输入首张参考照片…";
+        return;
+      }
+      const isSupp = latest.mode === "supplement" || latest.mode === "multi_angle_supplement";
+      const cp = latest.camera_pose;
+      const yawTag = cp && typeof cp.cam_yaw_deg === "number"
+        ? ` · 视角 ${cp.cam_yaw_deg >= 0 ? "+" : ""}${cp.cam_yaw_deg}°`
+        : "";
+      const modeLabel = latest.mode === "multi_angle_supplement"
+        ? `多角度融合${yawTag}`
+        : (latest.mode === "supplement" ? "同机位增量" : "首图初始化");
+      document.getElementById("photoStepBadge").textContent = `第 ${latest.photo} 张照片 (${modeLabel})`;
+
+      const added = latest.added || [];
+      const completed = latest.completed || [];
+      const unchanged = latest.unchanged || [];
+      const retained = latest.retained || [];
+
+      if (isSupp) {
+        document.getElementById("changeLog").textContent =
+          `新增 ${added.length} · 补全部件 ${completed.length} · 重叠合并 ${unchanged.length} · 视野外保留 ${retained.length}`;
+      } else {
+        document.getElementById("changeLog").textContent =
+          `首张照片建立完整世界：共建模 ${added.length} 个独立实体，遮挡部件已用半透明线框标出。`;
+      }
+
+      for (const camItem of (snap?.observation_cameras || [])) {
+        const cBtn = document.createElement("button");
+        cBtn.className = "pill observed-tag";
+        cBtn.style.cursor = "pointer";
+        const yDeg = Number(camItem.cam_yaw_deg || 0);
+        cBtn.textContent = `📷 图#${camItem.photo} (${yDeg >= 0 ? "+" : ""}${yDeg.toFixed(0)}°)`;
+        cBtn.title = "点击切换到该照片的拍摄视角";
+        cBtn.addEventListener("click", () => jumpToObservationCamera(camItem));
+        pillsBox.appendChild(cBtn);
+      }
+
+      const addPill = (eid, tag, cls) => {
+        const btn = document.createElement("button");
+        btn.className = `pill ${cls}`;
+        btn.style.cursor = "pointer";
+        btn.textContent = `${tag}: ${eid}`;
+        btn.addEventListener("click", () => {
+          selectedEntityId = eid;
+          selectedPartInfo = null;
+          applyWorldSnapshot(lastSnapshot);
+        });
+        pillsBox.appendChild(btn);
+      };
+
+      if (isSupp) {
+        added.forEach(id => addPill(id, "新增", "added"));
+        completed.forEach(id => addPill(id, "补全", "completed"));
+        retained.forEach(id => addPill(id, "视野外保留", "retained"));
+        unchanged.forEach(id => addPill(id, "重叠保持", "unchanged"));
+      } else {
+        added.forEach(id => addPill(id, "初始", "unchanged"));
+      }
+    }
+
+    function renderHarnessReport(rep, snap) {
+      if (!rep) return;
+      const ms = snap?.mundo_summary || {};
+      const md = rep.mundo_diagnostics || {};
+      const rs = snap?.room_shell_spec || {};
+      const usedModel = String(rep.model_used || "");
+      const modelShort = usedModel.startsWith("glm") ? "GLM-5.3-Flash" : "DeepSeek-V4.1";
+      const source = rep.description_source === "mundo_llm" ? `${modelShort} + Mundo` : "Mundo 几何精修";
+      document.getElementById("styleBadge").textContent =
+        [rep.scene_style || rep.environment_type, source, `${ms.views || 1} 视角`].filter(Boolean).join(" · ");
+      const pmBadge = document.getElementById("pipelineModeBadge");
+      pmBadge.textContent = `Mundo 增量 · ${ms.views || 1} 视角`;
+      pmBadge.className = "pill observed-tag";
+
+      const ents = snap?.entities || [];
+      const infEnts = ents.filter(e => e.has_inferred_parts).length;
+      document.getElementById("scIou").textContent = `${ms.views || 1} / ${ms.rooms || 1}`;
+      document.getElementById("scScore").textContent = `${md.carved_count ?? 0} / ${md.wall_penetrations ?? 0}`;
+      document.getElementById("scTier").textContent = `${ents.length - infEnts} / ${infEnts}`;
+      document.getElementById("scFront").textContent = `${(rep.frontiers || []).length} / ${(rep.camera_rigs || []).length}`;
+
+      document.getElementById("narrativeBox").textContent = rep.world_narrative || "";
+      document.getElementById("criticBox").textContent = (md.triage || []).map(t => `${t.object_id}: ${t.reason}`).join("；");
+
+      const chips = [];
+      const camH = typeof snap?.floor_y === "number" ? -snap.floor_y : null;
+      const pitchDeg = snap?.camera_pitch_deg ?? rs.camera_pitch_deg;
+      const poseReg = rep.pose_registration || {};
+      if (typeof camH === "number") chips.push(`相机离地 ${camH.toFixed(2)}m`);
+      if (poseReg.pose_mode) chips.push(`配准 ${poseReg.pose_mode}`);
+      if (typeof poseReg.cam_yaw_deg === "number" && Math.abs(poseReg.cam_yaw_deg) >= 0.5) {
+        chips.push(`当前视角 ${poseReg.cam_yaw_deg >= 0 ? "+" : ""}${poseReg.cam_yaw_deg.toFixed(1)}°`);
+      }
+      if (typeof pitchDeg === "number") chips.push(`俯仰 ${pitchDeg >= 0 ? "+" : ""}${Number(pitchDeg).toFixed(1)}°`);
+      if (snap?.bg_points) chips.push(`点云 ${snap.bg_points.toLocaleString()}`);
+      if (snap?.bg_num_edges) chips.push(`折痕边 ${snap.bg_num_edges}`);
+      document.getElementById("calibChips").innerHTML = chips.length
+        ? chips.map(t => `<span class="calib-chip">${t}</span>`).join("")
+        : `<span class="sub">等待 Pi3X / SAM 3 / Boxer 建图…</span>`;
+
+      const calib = {};
+
+      // Sensor depth grid + calibration detail
+      const calibLines = [];
+      if (rep.mundo_diagnostics) {
+        const md = rep.mundo_diagnostics;
+        const ms = snap?.mundo_summary || {};
+        calibLines.push(
+          `[Mundo 增量管线] 视角=${ms.views || 1} · 多边形空间=${ms.rooms || 1} · ` +
+          `自由空间雕刻=${md.carved_count ?? 0} · 穿墙冲突=${md.wall_penetrations ?? 0} · 布局检查=${md.layout_issues ?? 0}`
+        );
+        if (rep.pose_registration) {
+          const pr = rep.pose_registration;
+          calibLines.push(
+            `位姿配准: mode=${pr.pose_mode} · yaw=${pr.cam_yaw_deg}° · pos=(${(pr.cam_pos || []).join(", ")})` +
+            (pr.sim3_scale ? ` · Sim3=${pr.sim3_scale} (RMS ${pr.align_rms_m ?? 0}m)` : "")
+          );
+        }
+      }
+      if (Object.keys(calib).length > 0) {
+        calibLines.push(`floor_y=${calib.floor_y}m · pitch=${calib.camera_pitch_deg}° · horizon=${calib.horizon_norm}/1000 · floor_inliers=${calib.floor_inliers ?? "—"}`);
+        if (calib.wall_yaw_hint_deg != null) calibLines.push(`RANSAC 主墙走向提示: ${calib.wall_yaw_hint_deg}° -> 采用房间 yaw_deg=${rs.yaw_deg ?? 0}°`);
+        if (Array.isArray(calib.depth_grid_4x5_m)) {
+          calibLines.push("4×5 传感器深度标尺网格 (m):");
+          for (const row of calib.depth_grid_4x5_m) {
+            calibLines.push("  " + row.map(v => Number(v).toFixed(2).padStart(5, " ")).join(" "));
+          }
+        }
+      }
+      document.getElementById("calibDetailBox").textContent = calibLines.join("\n") || "当前为预置场景快照";
+
+      // Raw multimodal perception vs calibrated 3D pose comparison
+      const solvedMap = new Map((snap?.entities || []).map(e => [e.entity_id, e]));
+      const rawEnts = rep.planner_raw_entities || [];
+      const compareLines = [];
+      if (rawEnts.length > 0) {
+        for (const re of rawEnts) {
+          const eid = re.entity_id || re.id || "?";
+          const sol = solvedMap.get(eid);
+          const b2d = re.bbox_2d ? `[${re.bbox_2d.join(",")}]` : "—";
+          if (sol) {
+            const sz = (sol.size || []).map(v => Number(v).toFixed(2)).join("×");
+            const ct = (sol.center || []).map(v => Number(v).toFixed(2)).join(",");
+            const gapMm = typeof sol.contact_gap_m === "number" ? `${(Math.abs(sol.contact_gap_m) * 1000).toFixed(1)}mm` : "—";
+            compareLines.push(`• ${eid} (${re.label || sol.label}) | 2D框:${b2d} 支撑:${sol.supported_by}\n  -> 求解中心:(${ct})m 尺寸:${sz}m 朝向:${Number(sol.yaw_deg || 0).toFixed(0)}° 间隙:${gapMm}`);
+          } else {
+            compareLines.push(`• ${eid} (${re.label || ""}) | 2D框:${b2d}`);
+          }
+        }
+      } else {
+        for (const sol of (snap?.entities || [])) {
+          const sz = (sol.size || []).map(v => Number(v).toFixed(2)).join("×");
+          const ct = (sol.center || []).map(v => Number(v).toFixed(2)).join(",");
+          compareLines.push(`• ${sol.entity_id} (${sol.label}) | 支撑:${sol.supported_by} -> 中心:(${ct})m 尺寸:${sz}m`);
+        }
+      }
+      document.getElementById("rawVsSolvedBox").textContent = compareLines.join("\n") || "暂无实体求解记录";
+
+      const lines = [];
+      for (const f of (rep.frontiers || [])) {
+        lines.push(`• 通道: ${f.label} (${f.direction}) -> ${f.leads_to}`);
+      }
+      for (const a of (rep.assets_manifest || [])) {
+        lines.push(`• ${a.entity_id} (${a.label}) · 截断:[${(a.border_truncated || []).join(",")}] · 邻接:[${(a.touching_neighbors || []).join(",")}]`);
+      }
+      document.getElementById("amodalBox").textContent = lines.join("\n") || "暂无记录";
+
+      const traceAndThink = [
+        ...(rep.trace || []).map(row => `[${row.stage}] ${row.message}`),
+        ...(rep.planner_reasoning ? ["\n--- DeepSeek 多模态思维链 ---", rep.planner_reasoning.trim()] : []),
+        ...(rep.world_description?.unknowns || []).map(t => "未知待补拍 · " + t),
+      ].join("\n") || "暂无记录";
+      document.getElementById("reasoningBox").textContent = traceAndThink;
+      document.getElementById("inlineReasoningBox").textContent =
+        (compareLines.length ? "【多模态感知 -> 射线几何求解】\n" + compareLines.join("\n") + "\n\n" : "") + traceAndThink;
+    }
+
+    function applyWorldSnapshot(snap) {
+      if (!snap) return;
+      // CRITICAL: Only reset WASD camera when world_id changes (new world), NEVER on same-camera observe or ops!
+      const isNewWorld = !lastSnapshot || (snap.world_id && snap.world_id !== lastSnapshot.world_id);
+      lastSnapshot = snap;
+
+      worldReady = Boolean(snap.reference_image_url);
+      observeBtn.disabled = !worldReady || !fileInput.files.length;
+      horizontalFov = snap.fov_deg || snap.default_camera?.fov || 60;
+      resizeViewport();
+
+      const hasGeometry = Boolean(snap.bg_mesh || snap.num_points || snap.entities?.length);
+      document.getElementById("emptyView").hidden = hasGeometry;
+
+      const preview = document.getElementById("sourcePreview");
+      const link = document.getElementById("sourceLink");
+      if (snap.reference_image_url) {
+        if (preview.getAttribute("src") !== snap.reference_image_url) {
+          preview.src = snap.reference_image_url;
+          link.href = snap.reference_image_url;
+          refOverlay.src = snap.reference_image_url;
+        }
+      }
+
+      if (isNewWorld) {
+        selectedEntityId = null;
+        selectedPartInfo = null;
+        setOriginView(0);
+      }
+
+      const mode = document.getElementById("renderMode").value;
+      const showRoom = document.getElementById("chkShowRoom").checked;
+      const showCrease = document.getElementById("chkCreaseEdges")?.checked ?? true;
+      const hideCeiling = document.getElementById("chkCeilingCut")?.checked ?? true;
+      const showPointCloud = document.getElementById("chkPointCloud")?.checked ?? false;
+      const showWire = document.getElementById("chkWireframe").checked;
+      document.getElementById("evidenceLegend").hidden = mode !== "evidence";
+
+      clearGroup(roomGroup);
+      clearGroup(pointCloudGroup);
+      clearGroup(gridGroup);
+      clearGroup(entityGroup);
+      clearGroup(selectionGroup);
+
+      renderDiffBanner(snap);
+      renderHarnessReport(snap.harness_report, snap);
+
+      const fy = snap.floor_y ?? -1.083;
+      const grid = new THREE.GridHelper(12, 24, 0x9aa39b, 0xcad0c9);
+      grid.position.y = fy + 0.002;
+      grid.rotation.y = THREE.MathUtils.degToRad(snap.room_shell_spec?.yaw_deg || 0);
+      gridGroup.add(grid);
+
+      if (showRoom && snap.bg_mesh) {
+        const rm = buildRoomObject(snap.bg_mesh, mode, hideCeiling);
+        if (rm) roomGroup.add(rm);
+        if (showCrease && snap.bg_edges_f32_b64 && snap.bg_num_edges) {
+          const bgLines = buildEdgeLines(snap.bg_edges_f32_b64, snap.bg_num_edges, 0x1e293b, 0.62);
+          if (bgLines) roomGroup.add(bgLines);
+        }
+      }
+
+      if (showPointCloud) {
+        const pc = buildPointCloudObject(snap);
+        if (pc) pointCloudGroup.add(pc);
+      }
+
+      const entities = snap.entities || [];
+      document.getElementById("entCount").textContent = String(entities.length);
+      document.getElementById("hudStats").textContent =
+        `实体: ${entities.length} · 三角面: ${(snap.total_faces || 0).toLocaleString()}`;
+
+      const entList = document.getElementById("entityList");
+      entList.innerHTML = "";
+
+      for (const ent of entities) {
+        const [cx, cy, cz] = ent.center || [0, 0, -2];
+        const [sx, sy, sz] = ent.size || [0.5, 0.5, 0.5];
+        const [scx, scy, scz] = ent.scale || [1, 1, 1];
+        const isSel = selectedEntityId === ent.entity_id;
+        const st = ent.update_status || "initial";
+        const sm = statusMeta(st);
+
+        if (ent.visible) {
+          const grp = new THREE.Group();
+          grp.position.set(cx, cy, cz);
+          grp.rotation.y = THREE.MathUtils.degToRad(ent.yaw_deg || 0);
+          grp.userData = { entity: ent, basePos: new THREE.Vector3(cx, cy, cz), baseYaw: grp.rotation.y };
+
+          const em = buildEntityObject(ent, mode, showWire, isSel);
+          if (em) {
+            em.scale.set(scx, scy, scz);
+            grp.add(em);
+          }
+          if (showCrease && ent.edges_f32_b64 && ent.num_edges) {
+            const eLines = buildEdgeLines(ent.edges_f32_b64, ent.num_edges, 0x0f172a, 0.70);
+            if (eLines) {
+              eLines.scale.set(scx, scy, scz);
+              grp.add(eLines);
+            }
+          }
+
+          if (isSel || st === "added" || st === "completed") {
+            const hlGrp = new THREE.Group();
+            hlGrp.position.set(cx, cy, cz);
+            hlGrp.rotation.y = THREE.MathUtils.degToRad(ent.yaw_deg || 0);
+            const boxGeo = new THREE.BoxGeometry(sx * scx + 0.015, sy * scy + 0.015, sz * scz + 0.015);
+            const lineCol = isSel ? 0x16a34a : (st === "added" ? 0x10b981 : 0x209cee);
+            hlGrp.add(new THREE.LineSegments(
+              new THREE.EdgesGeometry(boxGeo),
+              new THREE.LineBasicMaterial({ color: lineCol })
+            ));
+            selectionGroup.add(hlGrp);
+          }
+          entityGroup.add(grp);
+        }
+
+        const item = document.createElement("div");
+        item.className = "entity-item" + (isSel ? " selected" : "");
+        const infCount = (ent.inferred_parts || []).length;
+        item.innerHTML = `
+          <div class="entity-head">
+            <strong></strong>
+            <span class="pill ${sm.cls}">${sm.text}</span>
+          </div>
+          <div class="sub" style="margin-top:3px">
+            ID: <code>${ent.entity_id}</code> · 支撑: <code>${ent.supported_by}</code> ·
+            ${infCount > 0 ? `推断部件 ${infCount} 个` : "全部部件已实测"}
+          </div>
+          <div class="entity-actions" ${isSel ? "" : "hidden"}>
+            <button class="mini" data-act="focus">移至跟前观察</button>
+            <button class="mini" data-act="toggle">${ent.visible ? "隐藏" : "显示"}</button>
+            <button class="mini" data-act="left">左移</button>
+            <button class="mini" data-act="right">右移</button>
+            <button class="mini" data-act="rot">旋30°</button>
+            <button class="danger mini" data-act="del">删除</button>
+          </div>
+        `;
+        item.querySelector("strong").textContent = ent.label || ent.entity_id;
+        item.addEventListener("click", (ev) => {
+          const btn = ev.target.closest("button");
+          if (!btn?.dataset.act) {
+            selectedEntityId = isSel ? null : ent.entity_id;
+            selectedPartInfo = null;
+            applyWorldSnapshot(lastSnapshot);
+            return;
+          }
+          ev.stopPropagation();
+          const act = btn.dataset.act;
+          if (act === "focus") {
+            setTour(false);
+            setWalkMode(false);
+            const dist = Math.max(0.65, Math.max(sx, sz) * 1.15);
+            camera.position.set(cx + dist * 0.45, cy + sy * 0.25, cz + dist);
+            const dx = cx - camera.position.x, dy = cy - camera.position.y, dz = cz - camera.position.z;
+            yaw = Math.atan2(-dx, -dz);
+            pitch = Math.atan2(dy, Math.hypot(dx, dz));
+            updateCamEuler();
+          }
+          if (act === "toggle") sendDirectOps([{ op: "toggle_entity", entity_id: ent.entity_id }], `显隐 ${ent.label}`);
+          if (act === "left") sendDirectOps([{ op: "move_entity", entity_id: ent.entity_id, delta: [-0.2, 0, 0] }], `左移 ${ent.label}`);
+          if (act === "right") sendDirectOps([{ op: "move_entity", entity_id: ent.entity_id, delta: [0.2, 0, 0] }], `右移 ${ent.label}`);
+          if (act === "rot") sendDirectOps([{ op: "rotate_entity", entity_id: ent.entity_id, yaw_delta_deg: 30 }], `旋转 ${ent.label}`);
+          if (act === "del") sendDirectOps([{ op: "delete_entity", entity_id: ent.entity_id }], `删除 ${ent.label}`);
+        });
+        entList.appendChild(item);
+      }
+
+      renderInspectCard(snap);
+    }
+
+    for (const id of ["renderMode", "chkShowRoom", "chkCreaseEdges", "chkCeilingCut", "chkPointCloud", "chkWireframe"]) {
+      const el = document.getElementById(id);
+      if (el) el.addEventListener("change", () => applyWorldSnapshot(lastSnapshot));
+    }
+
+    // WebSocket connection (lightweight snapshot push only; zero 10Hz CPU polling)
+    let ws = null;
+    const wsBadge = document.getElementById("wsBadge");
+    function connectWs() {
+      const proto = location.protocol === "https:" ? "wss" : "ws";
+      ws = new WebSocket(`${proto}://${location.host}/ws/proxy`);
+      ws.onopen = () => { wsBadge.textContent = "已连接"; wsBadge.className = "badge ok"; };
+      ws.onclose = () => { wsBadge.textContent = "重连中"; wsBadge.className = "badge"; setTimeout(connectWs, 1500); };
+      ws.onmessage = (ev) => {
+        const msg = JSON.parse(ev.data);
+        if (msg.type === "connected" && msg.world) applyWorldSnapshot(msg.world);
+        else if (msg.type === "harness_progress") {
+          const bp = document.getElementById("buildProgress");
+          bp.style.display = "block";
+          bp.textContent = msg.message;
+          log(`[${msg.stage}] ${msg.message}`);
+        } else if (msg.type === "world_snapshot" || msg.type === "world_edited") {
+          applyWorldSnapshot(msg.data);
+          if (msg.summary) log(msg.summary);
+        }
+      };
+    }
+    connectWs();
+
+    const modelSelect = document.getElementById("modelSelect");
+
+    async function refreshHealth() {
+      try {
+        const r = await fetch("/api/health").then(x => x.json());
+        const me = r.mundo_engines || {};
+        const okList = [me.pi3x && "Pi3X", me.sam3 && "SAM3", me.boxer && "Boxer"].filter(Boolean).join("+");
+        document.getElementById("mundoBadge").textContent = `${okList || "Mundo"}:${me.device || "npu:3"}`;
+        document.getElementById("npuBadge").textContent = `Depth:${r.npu_reconstructor?.device || "npu:1"}`;
+        const dsOk = Boolean(r.deepseek_agent?.configured);
+        const glmOk = Boolean(r.glm_agent?.configured);
+        document.getElementById("dsBadge").textContent = `DeepSeek:${dsOk ? "在线" : "未配Key"}`;
+        document.getElementById("glmBadge").textContent = `GLM-5.3:${glmOk ? "在线" : "未配Key"}`;
+        for (const opt of modelSelect.options) {
+          if (opt.value === "deepseek-v4.1-flash") {
+            opt.textContent = `DeepSeek-V4.1-Flash · 多模态 (${dsOk ? "在线" : "未配置"})`;
+          } else if (opt.value === "glm-5.3-flash") {
+            opt.textContent = `GLM-5.3-Flash · 多模态 [97-GLM] (${glmOk ? "在线" : "未配置"})`;
+          }
+        }
+      } catch (err) {
+        log(`健康检查异常: ${err}`);
+      }
+    }
+    refreshHealth();
+
+    async function runHarness(endpoint, fd, label) {
+      const bp = document.getElementById("buildProgress");
+      const allBtns = document.querySelectorAll("aside button");
+      allBtns.forEach(b => { if (!b.hasAttribute("data-panel")) b.disabled = true; });
+      bp.style.display = "block";
+      bp.textContent = `正在执行 · ${label}…`;
+      log(`开始 · ${label}`);
+      try {
+        const resp = await fetch(endpoint, { method: "POST", body: fd });
+        const data = await resp.json();
+        if (!resp.ok) {
+          bp.textContent = `失败: ${data.detail || resp.status}`;
+          log(`失败: ${data.detail || resp.status}`);
+          return;
+        }
+        applyWorldSnapshot(data.snapshot);
+        if (data.unchanged) {
+          bp.textContent = "幂等检验通过：照片与上一张完全一致，未重复新增任何物体。";
+          document.getElementById("changeLog").textContent = "照片与上一张一致（unchanged=true），实体数量与 ID 完全保持不变。";
+          log("幂等检验通过：0 新增，世界未发生多余变更。");
+        } else {
+          const totalEnts = (data.snapshot?.entities || []).length;
+          bp.textContent = `完成 (${(data.total_ms / 1000).toFixed(2)}s) · 当前世界共 ${totalEnts} 个持久实体`;
+          log(`完成 · ${label} (${data.total_ms}ms) · 实体数=${totalEnts}`);
+        }
+      } catch (err) {
+        bp.textContent = `请求异常: ${err.message}`;
+      } finally {
+        allBtns.forEach(b => { if (!b.hasAttribute("data-panel")) b.disabled = false; });
+        document.getElementById("btnInitUpload").disabled = !fileInput.files.length;
+        observeBtn.disabled = !worldReady || !fileInput.files.length;
+        document.getElementById("btnCrouch").disabled = !walkMode;
+      }
+    }
+
+    document.getElementById("btnInitUpload").addEventListener("click", () => {
+      const f = fileInput.files[0];
+      if (!f) return;
+      const fd = new FormData();
+      fd.append("image", f);
+      fd.append("prompt", document.getElementById("initPrompt").value);
+      fd.append("model", modelSelect.value);
+      runHarness("/api/world/init", fd, `首图建模 [${modelSelect.value}] (${f.name})`);
+    });
+
+    observeBtn.addEventListener("click", () => {
+      const f = fileInput.files[0];
+      if (!f) return;
+      const fd = new FormData();
+      fd.append("image", f);
+      fd.append("prompt", document.getElementById("initPrompt").value);
+      fd.append("model", modelSelect.value);
+      runHarness("/api/world/observe", fd, `同场景补充 [${modelSelect.value}] (${f.name})`);
+    });
+
+    document.getElementById("btnInitOffice").addEventListener("click", () => {
+      const fd = new FormData();
+      fd.append("sample", "office");
+      fd.append("prompt", document.getElementById("initPrompt").value);
+      fd.append("model", modelSelect.value);
+      runHarness("/api/world/init-sample", fd, `办公室样张 [${modelSelect.value}]`);
+    });
+
+    document.getElementById("btnEdit").addEventListener("click", async () => {
+      const instruction = document.getElementById("editInput").value.trim();
+      if (!instruction) return;
+      log(`执行布局编辑: "${instruction}"`);
+      const resp = await fetch("/api/world/edit", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          instruction,
+          model: modelSelect.value,
+          camera_state: { position: camera.position.toArray(), quaternion: camera.quaternion.toArray(), fov: horizontalFov },
+        }),
+      });
+      const data = await resp.json();
+      if (!resp.ok) { log(`编辑失败: ${data.detail}`); return; }
+      log(`编辑完成: ${data.summary}`);
+      applyWorldSnapshot(data.snapshot);
+    });
+
+    // Main 60-120 FPS render & WASD physics loop
+    let lastFrame = performance.now(), fpsFrames = 0, fpsTimer = performance.now();
+    const flyForward = new THREE.Vector3(), flyRight = new THREE.Vector3();
+
+    function animate(now) {
+      requestAnimationFrame(animate);
+      const dt = Math.min(0.05, (now - lastFrame) / 1000);
+      lastFrame = now;
+
+      if (autoTour) {
+        yaw += 0.42 * dt;
+        pitch = -0.05;
+        updateCamEuler();
+      }
+
+      const speed = (keys.has("ShiftLeft") || keys.has("ShiftRight") ? 3.8 : 1.85) * dt;
+      const moveF = (keys.has("KeyW") || keys.has("ArrowUp") ? 1 : 0) - (keys.has("KeyS") || keys.has("ArrowDown") ? 1 : 0);
+      const moveR = (keys.has("KeyD") || keys.has("ArrowRight") ? 1 : 0) - (keys.has("KeyA") || keys.has("ArrowLeft") ? 1 : 0);
+
+      if (walkMode) {
+        const fy = lastSnapshot?.floor_y ?? -1.083;
+        const targetEyeY = isCrouching ? (fy + 0.36) : 0.0;
+        camera.position.y += (targetEyeY - camera.position.y) * Math.min(1.0, dt * 12.0);
+
+        if (moveF !== 0 || moveR !== 0) {
+          const len = Math.hypot(moveF, moveR);
+          const nf = moveF / len, nr = moveR / len;
+          const fx = -Math.sin(yaw), fz = -Math.cos(yaw);
+          const rx = Math.cos(yaw), rz = -Math.sin(yaw);
+          const nextX = camera.position.x + (fx * nf + rx * nr) * speed;
+          const nextZ = camera.position.z + (fz * nf + rz * nr) * speed;
+          applyWalkPosition(nextX, nextZ);
+        }
+      } else {
+        camera.getWorldDirection(flyForward);
+        flyRight.crossVectors(flyForward, camera.up).normalize();
+        if (moveF !== 0) camera.position.addScaledVector(flyForward, moveF * speed * 1.25);
+        if (moveR !== 0) camera.position.addScaledVector(flyRight, moveR * speed * 1.25);
+        if (keys.has("KeyE") || keys.has("Space")) camera.position.y += speed;
+        if (keys.has("KeyQ")) camera.position.y -= speed;
+      }
+
+      const tSec = now * 0.001;
+      for (const grp of entityGroup.children) {
+        const beh = grp.userData.entity?.behavior;
+        if (!beh || beh.type === "none") continue;
+        const spd = Number(beh.speed ?? 1.0);
+        const amp = Number(beh.amplitude ?? 0.25);
+        if (beh.type === "spin") grp.rotation.y = grp.userData.baseYaw + tSec * spd;
+        else if (beh.type === "oscillate") grp.position.y = grp.userData.basePos.y + Math.sin(tSec * spd * 2.0) * amp;
+        else if (beh.type === "orbit") {
+          grp.position.x = grp.userData.basePos.x + Math.cos(tSec * spd) * amp;
+          grp.position.z = grp.userData.basePos.z + Math.sin(tSec * spd) * amp;
+        }
+      }
+
+      const p = camera.position;
+      const modeTag = walkMode ? (isCrouching ? "步行·蹲下" : "步行·站立") : "自由飞行";
+      document.getElementById("hudPose").textContent =
+        `${modeTag} (${p.x.toFixed(2)}, ${p.y.toFixed(2)}, ${p.z.toFixed(2)})`;
+
+      renderer.render(scene, camera);
+      fpsFrames++;
+      if (now - fpsTimer >= 500) {
+        document.getElementById("hudFps").textContent = `FPS: ${Math.round((fpsFrames * 1000) / (now - fpsTimer))}`;
+        fpsFrames = 0;
+        fpsTimer = now;
+      }
+    }
+    requestAnimationFrame(animate);
+  </script>
+</body>
+</html>

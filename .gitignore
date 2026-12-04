@@ -1,0 +1,12 @@
+/Related Works/
+/artifacts/
+/world_proxy_server/samples/office-built/reference.jpg
+.DS_Store
+__pycache__/
+*.py[cod]
+.ruff_cache/
+.pytest_cache/
+.venv/
+.env
+.env.*
+!.env.example
